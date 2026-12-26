@@ -110,9 +110,9 @@ pub struct SponsorBannerStore {
     pending_rx: Option<Mutex<Receiver<Result<FetchedBannerSet, String>>>>,
 }
 
-impl SponsorBannerStore {
-    pub fn init(images: &mut Assets<Image>) -> Self {
-        let mut store = Self {
+impl Default for SponsorBannerStore {
+    fn default() -> Self {
+        Self {
             config: BannerConfig::load(),
             textures: Vec::new(),
             lan_jpegs: Vec::new(),
@@ -124,7 +124,13 @@ impl SponsorBannerStore {
             rotation_offset: 0,
             rotation_timer: 0.0,
             pending_rx: None,
-        };
+        }
+    }
+}
+
+impl SponsorBannerStore {
+    pub fn init(images: &mut Assets<Image>) -> Self {
+        let mut store = Self::default();
         store.load_local_and_trigger_network(images);
         store
     }
@@ -682,9 +688,11 @@ pub fn spawn_track_billboards(
     ));
 }
 
-pub fn init_sponsor_banners(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
-    let store = SponsorBannerStore::init(&mut images);
-    commands.insert_resource(store);
+pub fn init_sponsor_banners(
+    mut store: ResMut<SponsorBannerStore>,
+    mut images: ResMut<Assets<Image>>,
+) {
+    store.load_local_and_trigger_network(&mut images);
 }
 
 pub fn poll_network_banners_and_rotate(

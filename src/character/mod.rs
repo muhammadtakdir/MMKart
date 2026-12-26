@@ -20,6 +20,7 @@ pub struct CharacterPlugin;
 impl Plugin for CharacterPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<PreviewDirty>()
+            .init_resource::<FaceTextureStore>()
             .add_systems(Startup, init_face_store)
             .add_systems(OnEnter(AppState::MainMenu), setup_preview_stage)
             .add_systems(OnEnter(AppState::CharacterSelect), setup_preview_stage)
@@ -41,11 +42,11 @@ impl Plugin for CharacterPlugin {
 }
 
 fn init_face_store(
-    mut commands: Commands,
+    mut store: ResMut<FaceTextureStore>,
     mut images: ResMut<Assets<Image>>,
     mut custom: ResMut<CustomHumanConfig>,
 ) {
-    let mut store = FaceTextureStore::init_default(&mut images, custom.skin_tone);
+    store.set_default_face(&mut images, custom.skin_tone);
 
     if let Some(path) = custom.face_image_path.clone() {
         if let Ok(bytes) = std::fs::read(&path) {
@@ -64,8 +65,6 @@ fn init_face_store(
             }
         }
     }
-
-    commands.insert_resource(store);
 }
 
 fn handle_face_drag_and_drop(

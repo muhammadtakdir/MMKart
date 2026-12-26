@@ -12,8 +12,8 @@ use crate::track::banners::{
     sync_billboard_materials, SponsorBannerStore,
 };
 use crate::track::mesh::spawn_track_environment;
-use crate::track::osm_import::{init_custom_tracks, CustomTrackStore, CustomTrackTheme};
-use crate::track::preview::init_track_previews;
+use crate::track::osm_import::{CustomTrackStore, CustomTrackTheme};
+use crate::track::preview::{init_track_previews, TrackPreviewStore};
 use crate::track::spline::TrackSpline;
 
 #[derive(Resource, Debug, Clone)]
@@ -30,10 +30,10 @@ impl Plugin for TrackPlugin {
             id: TrackId::MeadowCircuit,
             spline: TrackSpline::for_track(TrackId::MeadowCircuit),
         })
-        .add_systems(
-            Startup,
-            (init_custom_tracks, init_sponsor_banners, init_track_previews).chain(),
-        )
+        .insert_resource(CustomTrackStore::load_from_disk())
+        .init_resource::<SponsorBannerStore>()
+        .init_resource::<TrackPreviewStore>()
+        .add_systems(Startup, (init_sponsor_banners, init_track_previews).chain())
         .add_systems(Update, poll_network_banners_and_rotate)
         .add_systems(
             Update,

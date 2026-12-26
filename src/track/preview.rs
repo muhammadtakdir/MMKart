@@ -61,17 +61,15 @@ impl TrackPreviewStore {
 }
 
 pub fn init_track_previews(
-    mut commands: Commands,
+    mut store: ResMut<TrackPreviewStore>,
     mut images: ResMut<Assets<Image>>,
     custom_tracks: Res<CustomTrackStore>,
 ) {
-    let mut store = TrackPreviewStore::default();
     for id in custom_tracks.all_track_ids() {
         let spline = custom_tracks.spline_for(id);
         let theme = custom_tracks.theme_for(id);
         store.insert_or_update(&mut images, id, &spline, theme);
     }
-    commands.insert_resource(store);
 }
 
 pub fn render_track_preview_rgba(spline: &TrackSpline, theme: CustomTrackTheme) -> RgbaImage {

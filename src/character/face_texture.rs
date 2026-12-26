@@ -7,7 +7,7 @@ use image::codecs::jpeg::JpegEncoder;
 use image::imageops::FilterType;
 use image::{DynamicImage, Rgba, RgbaImage};
 
-#[derive(Resource)]
+#[derive(Resource, Default)]
 pub struct FaceTextureStore {
     pub local_source_bytes: Option<Vec<u8>>,
     pub local_texture: Handle<Image>,

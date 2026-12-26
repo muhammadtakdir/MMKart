@@ -77,3 +77,66 @@ pub fn run_app() {
         ))
         .run();
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::app::AppExit;
+    use bevy::input::InputPlugin;
+    use bevy::state::app::StatesPlugin;
+    use bevy::window::FileDragAndDrop;
+
+    use crate::character::custom::CustomHumanConfig;
+    use crate::controls::ControlSettings;
+
+    #[test]
+    fn headless_app_boots_all_states_without_panic() {
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            AssetPlugin::default(),
+            StatesPlugin,
+            InputPlugin,
+        ))
+        .init_asset::<Mesh>()
+        .init_asset::<StandardMaterial>()
+        .init_asset::<Image>()
+        .init_asset::<Scene>()
+        .add_event::<FileDragAndDrop>()
+        .add_event::<AppExit>()
+        .insert_resource(RaceSettings::default())
+        .insert_resource(CustomHumanConfig::default())
+        .insert_resource(ControlSettings::default())
+        .init_resource::<ControlsReturnState>()
+        .init_resource::<BannerReturnState>()
+        .init_resource::<RaceResults>()
+        .init_state::<AppState>()
+        .add_plugins((
+            TrackPlugin,
+            CharacterPlugin,
+            KartPlugin,
+            NetworkPlugin,
+            UiPlugin,
+        ));
+
+        app.update();
+        app.update();
+
+        for next in [
+            AppState::CharacterSelect,
+            AppState::Customizer,
+            AppState::ControlsSettings,
+            AppState::BannerManager,
+            AppState::LanLobby,
+            AppState::Racing,
+            AppState::RaceFinished,
+            AppState::MainMenu,
+        ] {
+            app.world_mut()
+                .resource_mut::<NextState<AppState>>()
+                .set(next);
+            app.update();
+            app.update();
+        }
+    }
+}
