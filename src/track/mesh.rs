@@ -2,7 +2,8 @@ use bevy::asset::RenderAssetUsages;
 use bevy::prelude::*;
 use bevy::render::mesh::{Indices, PrimitiveTopology};
 
-use crate::state::{RaceEntity, TrackId};
+use crate::state::RaceEntity;
+use crate::track::osm_import::{CustomTrackTheme, TrackBuilding};
 use crate::track::spline::TrackSpline;
 
 #[derive(Component, Debug, Clone)]
@@ -13,11 +14,11 @@ pub struct BoostPad {
     pub half_length: f32,
 }
 
-pub fn build_road_and_curb_meshes(spline: &TrackSpline, id: TrackId) -> (Mesh, Mesh, Mesh) {
+pub fn build_road_and_curb_meshes(spline: &TrackSpline, theme: CustomTrackTheme) -> (Mesh, Mesh, Mesh) {
     let n = spline.samples.len();
 
-    let (road_dark, road_edge, dash_color, curb_a, curb_b, ground_a, ground_b) = match id {
-        TrackId::MeadowCircuit => (
+    let (road_dark, road_edge, dash_color, curb_a, curb_b, ground_a, ground_b) = match theme {
+        CustomTrackTheme::Meadow => (
             [0.14, 0.15, 0.17, 1.0],
             [0.20, 0.21, 0.24, 1.0],
             [0.86, 0.87, 0.90, 1.0],
@@ -26,7 +27,7 @@ pub fn build_road_and_curb_meshes(spline: &TrackSpline, id: TrackId) -> (Mesh, M
             [0.16, 0.44, 0.18, 1.0],
             [0.22, 0.52, 0.22, 1.0],
         ),
-        TrackId::CanyonLoop => (
+        CustomTrackTheme::Canyon => (
             [0.18, 0.16, 0.15, 1.0],
             [0.28, 0.23, 0.20, 1.0],
             [0.92, 0.78, 0.40, 1.0],
@@ -34,6 +35,15 @@ pub fn build_road_and_curb_meshes(spline: &TrackSpline, id: TrackId) -> (Mesh, M
             [0.94, 0.90, 0.82, 1.0],
             [0.62, 0.32, 0.18, 1.0],
             [0.72, 0.42, 0.24, 1.0],
+        ),
+        CustomTrackTheme::CityAsphalt => (
+            [0.12, 0.13, 0.16, 1.0],
+            [0.22, 0.24, 0.27, 1.0],
+            [0.92, 0.88, 0.46, 1.0],
+            [0.82, 0.18, 0.18, 1.0],
+            [0.90, 0.91, 0.94, 1.0],
+            [0.25, 0.27, 0.31, 1.0],
+            [0.29, 0.31, 0.35, 1.0],
         ),
     };
 
@@ -206,9 +216,10 @@ pub fn spawn_track_environment(
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
     spline: &TrackSpline,
-    id: TrackId,
+    theme: CustomTrackTheme,
+    buildings: &[TrackBuilding],
 ) {
-    let (road_mesh, curb_mesh, ground_mesh) = build_road_and_curb_meshes(spline, id);
+    let (road_mesh, curb_mesh, ground_mesh) = build_road_and_curb_meshes(spline, theme);
 
     let neutral_mat = materials.add(StandardMaterial {
         base_color: Color::WHITE,
@@ -221,10 +232,11 @@ pub fn spawn_track_environment(
         ..default()
     });
 
-    // Base valley/desert floor plane below the track
-    let base_floor_color = match id {
-        TrackId::MeadowCircuit => Color::srgb(0.15, 0.38, 0.16),
-        TrackId::CanyonLoop => Color::srgb(0.55, 0.28, 0.16),
+    // Base valley/desert/city floor plane below the track
+    let base_floor_color = match theme {
+        CustomTrackTheme::Meadow => Color::srgb(0.15, 0.38, 0.16),
+        CustomTrackTheme::Canyon => Color::srgb(0.55, 0.28, 0.16),
+        CustomTrackTheme::CityAsphalt => Color::srgb(0.20, 0.24, 0.22),
     };
     commands.spawn((
         RaceEntity,
@@ -325,9 +337,10 @@ pub fn spawn_track_environment(
     // Guardrail posts every 6 samples
     let post_mesh = meshes.add(Cuboid::new(0.28, 1.0, 0.28));
     let post_mat = materials.add(StandardMaterial {
-        base_color: match id {
-            TrackId::MeadowCircuit => Color::srgb(0.54, 0.36, 0.20),
-            TrackId::CanyonLoop => Color::srgb(0.40, 0.36, 0.34),
+        base_color: match theme {
+            CustomTrackTheme::Meadow => Color::srgb(0.54, 0.36, 0.20),
+            CustomTrackTheme::Canyon => Color::srgb(0.40, 0.36, 0.34),
+            CustomTrackTheme::CityAsphalt => Color::srgb(0.58, 0.62, 0.68),
         },
         ..default()
     });
@@ -382,8 +395,8 @@ pub fn spawn_track_environment(
         ));
     }
 
-    // Scenery props (trees for Meadow, sandstone spires for Canyon)
-    spawn_scenery_props(commands, meshes, materials, spline, id);
+    // Scenery props (trees for Meadow, sandstone spires for Canyon, buildings for OSM City)
+    spawn_scenery_props(commands, meshes, materials, spline, theme, buildings);
 }
 
 fn spawn_scenery_props(
@@ -391,10 +404,11 @@ fn spawn_scenery_props(
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
     spline: &TrackSpline,
-    id: TrackId,
+    theme: CustomTrackTheme,
+    buildings: &[TrackBuilding],
 ) {
-    match id {
-        TrackId::MeadowCircuit => {
+    match theme {
+        CustomTrackTheme::Meadow => {
             let trunk_mesh = meshes.add(Cylinder::new(0.45, 2.8));
             let trunk_mat = materials.add(StandardMaterial {
                 base_color: Color::srgb(0.38, 0.24, 0.14),
@@ -451,7 +465,7 @@ fn spawn_scenery_props(
                     });
             }
         }
-        TrackId::CanyonLoop => {
+        CustomTrackTheme::Canyon => {
             let spire_mesh = meshes.add(Cylinder::new(2.2, 11.0));
             let spire_mat = materials.add(StandardMaterial {
                 base_color: Color::srgb(0.68, 0.34, 0.20),
@@ -491,6 +505,51 @@ fn spawn_scenery_props(
                             Mesh3d(cap_mesh.clone()),
                             MeshMaterial3d(cap_mat.clone()),
                             Transform::from_xyz(0.0, 11.4, 0.0),
+                        ));
+                    });
+            }
+        }
+        CustomTrackTheme::CityAsphalt => {
+            let bldg_mats = [
+                materials.add(StandardMaterial {
+                    base_color: Color::srgb(0.38, 0.42, 0.48),
+                    perceptual_roughness: 0.85,
+                    ..default()
+                }),
+                materials.add(StandardMaterial {
+                    base_color: Color::srgb(0.50, 0.46, 0.42),
+                    perceptual_roughness: 0.85,
+                    ..default()
+                }),
+                materials.add(StandardMaterial {
+                    base_color: Color::srgb(0.30, 0.36, 0.44),
+                    perceptual_roughness: 0.82,
+                    ..default()
+                }),
+            ];
+            let roof_mat = materials.add(StandardMaterial {
+                base_color: Color::srgb(0.20, 0.22, 0.26),
+                ..default()
+            });
+
+            for (idx, b) in buildings.iter().enumerate() {
+                let mat = bldg_mats[idx % bldg_mats.len()].clone();
+                commands
+                    .spawn((
+                        RaceEntity,
+                        Transform::from_xyz(b.pos[0], b.pos[1], b.pos[2])
+                            .with_rotation(Quat::from_rotation_y(b.yaw)),
+                        Visibility::default(),
+                    ))
+                    .with_children(|p| {
+                        p.spawn((
+                            Mesh3d(meshes.add(Cuboid::new(b.size[0], b.size[1], b.size[2]))),
+                            MeshMaterial3d(mat),
+                        ));
+                        p.spawn((
+                            Mesh3d(meshes.add(Cuboid::new(b.size[0] + 0.4, 0.6, b.size[2] + 0.4))),
+                            MeshMaterial3d(roof_mat.clone()),
+                            Transform::from_xyz(0.0, b.size[1] * 0.5 + 0.3, 0.0),
                         ));
                     });
             }

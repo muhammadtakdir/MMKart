@@ -15,26 +15,18 @@
 - **LAN Multiplayer**:
   - UDP broadcast room discovery on port `37421` + direct IP connect fallback on port `37420`.
   - Automatic chunked transfer of custom face photos over LAN so every player sees each other's custom faces in the race.
-- **2 Procedural 3D Circuits & Arcade Gameplay**:
+- **2 Procedural 3D Circuits + OpenStreetMap / GPX Track Import**:
   - **Meadow Circuit** & **Canyon Loop** with hills, banked corners, boost pads, item boxes (`Turbo`, `Shield`, `Cake`, `Banana`), drift mini-turbo, and AI opponents.
-- **Automatic Track Sponsor Banners (Local, HTTP & LAN Sync)**:
-  - 10 trackside 3D billboards + Start/Finish Gantry banner automatically load from `assets/banners/` or an HTTP banner manifest (`MMKART_BANNER_URL` / `assets/banners/config.json`) and sync from Host to all LAN players automatically.
+  - Import any real-world street loop (`.gpx` / `.geojson` exported from OpenStreetMap via `brouter.de` or `geojson.io`) directly in-game via **Racer & Track → `+ Import OSM / GPX`** (see [assets/tracks/README.md](assets/tracks/README.md)).
+- **Graphical Sponsor Banner Manager & Automatic LAN/HTTP Sync**:
+  - Manage billboards directly inside the game (**Main Menu → `Sponsor Banners (Host)`** or **LAN Multiplayer → `Manage Banners`**): upload multiple PNG/JPG/WebP images, drag-and-drop, preview, remove, set rotation speed, and auto-sync to all LAN clients.
+  - Also supports optional HTTP manifest sync (`MMKART_BANNER_URL` / `assets/banners/config.json`).
 
 ## Automatic Network Sponsor Banners
 
-Start the included zero-dependency banner server on any PC in your LAN:
+Open **`Manage Banners`** inside the LAN Multiplayer Host screen (or `Sponsor Banners (Host)` on the Main Menu) to upload company/sponsor images graphically—no Python required. When hosting a LAN room, connected clients automatically receive the Host's active banners over UDP.
 
-```bash
-python tools/banner_server.py --dir assets/banners --port 8080 --campaign "YourCompany"
-```
-
-Then run MMKart pointing to that manifest URL (or save it in `assets/banners/config.json` — see [assets/banners/README.md](assets/banners/README.md)):
-
-```bash
-MMKART_BANNER_URL=http://192.168.1.10:8080/banners.json cargo run --release
-```
-
-When hosting a LAN room, connected clients automatically receive the Host's active banners over UDP without manual setup.
+*(Optional)* For centralized HTTP serving across multiple rooms, you can also run `python tools/banner_server.py --dir assets/banners --port 8080` and set `MMKART_BANNER_URL` (see [assets/banners/README.md](assets/banners/README.md)).
 
 ## License & Commercial Use
 

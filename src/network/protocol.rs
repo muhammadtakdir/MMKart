@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::character::custom::CustomHumanConfig;
 use crate::state::{CharacterId, TrackId};
+use crate::track::osm_import::CustomTrackDef;
 
 pub const DISCOVERY_PORT: u16 = 37421;
 pub const GAME_PORT: u16 = 37420;
@@ -82,6 +83,7 @@ pub enum NetPacket {
         track: TrackId,
         total_laps: u8,
         grid: Vec<PlayerNetProfile>,
+        custom_track: Option<CustomTrackDef>,
     },
     KartState(KartStatePacket),
     WorldSnapshot {

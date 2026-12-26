@@ -1,5 +1,6 @@
 pub mod banners;
 pub mod mesh;
+pub mod osm_import;
 pub mod preview;
 pub mod spline;
 
@@ -11,6 +12,7 @@ use crate::track::banners::{
     sync_billboard_materials, SponsorBannerStore,
 };
 use crate::track::mesh::spawn_track_environment;
+use crate::track::osm_import::{init_custom_tracks, CustomTrackStore, CustomTrackTheme};
 use crate::track::preview::init_track_previews;
 use crate::track::spline::TrackSpline;
 
@@ -28,7 +30,10 @@ impl Plugin for TrackPlugin {
             id: TrackId::MeadowCircuit,
             spline: TrackSpline::for_track(TrackId::MeadowCircuit),
         })
-        .add_systems(Startup, (init_sponsor_banners, init_track_previews))
+        .add_systems(
+            Startup,
+            (init_custom_tracks, init_sponsor_banners, init_track_previews).chain(),
+        )
         .add_systems(Update, poll_network_banners_and_rotate)
         .add_systems(
             Update,
@@ -44,6 +49,7 @@ impl Plugin for TrackPlugin {
 fn setup_track_scene(
     mut commands: Commands,
     settings: Res<RaceSettings>,
+    custom_tracks: Res<CustomTrackStore>,
     banner_store: Res<SponsorBannerStore>,
     mut active_track: ResMut<ActiveTrack>,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -54,20 +60,27 @@ fn setup_track_scene(
         commands.entity(entity).despawn();
     }
 
-    let spline = TrackSpline::for_track(settings.selected_track);
+    let spline = custom_tracks.spline_for(settings.selected_track);
+    let theme = custom_tracks.theme_for(settings.selected_track);
+    let buildings = custom_tracks.buildings_for(settings.selected_track);
     active_track.id = settings.selected_track;
     active_track.spline = spline.clone();
 
-    let (sun_color, sun_illuminance, sky_ambient) = match settings.selected_track {
-        TrackId::MeadowCircuit => (
+    let (sun_color, sun_illuminance, sky_ambient) = match theme {
+        CustomTrackTheme::Meadow => (
             Color::srgb(1.0, 0.96, 0.88),
             12_000.0,
             Color::srgb(0.68, 0.80, 0.96),
         ),
-        TrackId::CanyonLoop => (
+        CustomTrackTheme::Canyon => (
             Color::srgb(1.0, 0.90, 0.76),
             14_500.0,
             Color::srgb(0.92, 0.78, 0.64),
+        ),
+        CustomTrackTheme::CityAsphalt => (
+            Color::srgb(1.0, 0.97, 0.92),
+            13_000.0,
+            Color::srgb(0.74, 0.80, 0.90),
         ),
     };
 
@@ -93,7 +106,8 @@ fn setup_track_scene(
         &mut meshes,
         &mut materials,
         &spline,
-        settings.selected_track,
+        theme,
+        buildings,
     );
 
     spawn_track_billboards(

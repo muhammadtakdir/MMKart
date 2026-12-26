@@ -1,6 +1,6 @@
 use std::io::{Read, Write};
 use std::net::TcpStream;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -59,6 +59,14 @@ impl BannerConfig {
         }
         cfg
     }
+
+    pub fn save(&self) {
+        let dir = Path::new("assets/banners");
+        let _ = std::fs::create_dir_all(dir);
+        if let Ok(json) = serde_json::to_string_pretty(self) {
+            let _ = std::fs::write(dir.join("config.json"), json);
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -92,6 +100,9 @@ pub struct SponsorBannerStore {
     pub config: BannerConfig,
     pub textures: Vec<Handle<Image>>,
     pub lan_jpegs: Vec<Vec<u8>>,
+    pub titles: Vec<String>,
+    pub file_names: Vec<Option<String>>,
+    pub is_default: bool,
     pub source_label: String,
     pub revision: u64,
     pub rotation_offset: usize,
@@ -105,6 +116,9 @@ impl SponsorBannerStore {
             config: BannerConfig::load(),
             textures: Vec::new(),
             lan_jpegs: Vec::new(),
+            titles: Vec::new(),
+            file_names: Vec::new(),
+            is_default: true,
             source_label: "3 default motorsport banners".to_string(),
             revision: 0,
             rotation_offset: 0,
@@ -115,26 +129,42 @@ impl SponsorBannerStore {
         store
     }
 
+    fn populate_defaults(&mut self, images: &mut Assets<Image>) {
+        self.textures.clear();
+        self.lan_jpegs.clear();
+        self.titles.clear();
+        self.file_names.clear();
+        self.is_default = true;
+        for slot in 0..3 {
+            let rgba = generate_default_banner_rgba(slot);
+            let jpeg = encode_banner_jpeg(&rgba).unwrap_or_default();
+            self.textures.push(images.add(rgba_banner_to_bevy_image(&rgba)));
+            self.lan_jpegs.push(jpeg);
+            self.titles.push(format!("Default Motorsport #{}", slot + 1));
+            self.file_names.push(None);
+        }
+        self.source_label = "3 default motorsport banners".to_string();
+    }
+
     pub fn load_local_and_trigger_network(&mut self, images: &mut Assets<Image>) {
         self.textures.clear();
         self.lan_jpegs.clear();
+        self.titles.clear();
+        self.file_names.clear();
         self.rotation_offset = 0;
         self.rotation_timer = 0.0;
 
         let local_items = load_local_banner_files(Path::new("assets/banners"));
         if local_items.is_empty() {
-            for slot in 0..3 {
-                let rgba = generate_default_banner_rgba(slot);
-                let jpeg = encode_banner_jpeg(&rgba).unwrap_or_default();
-                self.textures.push(images.add(rgba_banner_to_bevy_image(&rgba)));
-                self.lan_jpegs.push(jpeg);
-            }
-            self.source_label = "3 default motorsport banners".to_string();
+            self.populate_defaults(images);
         } else {
             let count = local_items.len();
-            for (rgba, jpeg) in local_items {
+            self.is_default = false;
+            for (fname, rgba, jpeg) in local_items {
                 self.textures.push(images.add(rgba_banner_to_bevy_image(&rgba)));
                 self.lan_jpegs.push(jpeg);
+                self.titles.push(fname.clone());
+                self.file_names.push(Some(fname));
             }
             self.source_label = format!("{count} local banners (assets/banners)");
         }
@@ -151,6 +181,110 @@ impl SponsorBannerStore {
                 });
             }
         }
+    }
+
+    pub fn add_banner_files(&mut self, images: &mut Assets<Image>, paths: &[PathBuf]) -> usize {
+        let dir = Path::new("assets/banners");
+        let _ = std::fs::create_dir_all(dir);
+
+        if self.is_default {
+            self.textures.clear();
+            self.lan_jpegs.clear();
+            self.titles.clear();
+            self.file_names.clear();
+            self.is_default = false;
+        }
+
+        let mut added = 0usize;
+        for path in paths {
+            if self.textures.len() >= MAX_BANNERS {
+                break;
+            }
+            let Ok(bytes) = std::fs::read(path) else {
+                continue;
+            };
+            let Ok((rgba, jpeg)) = prepare_banner_image(&bytes) else {
+                continue;
+            };
+
+            let stem = path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("sponsor");
+            let clean_stem: String = stem
+                .chars()
+                .map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' })
+                .collect();
+            let stamp = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs() % 100_000)
+                .unwrap_or(1);
+            let file_name = format!(
+                "banner_{:02}_{}_{}.png",
+                self.textures.len() + 1,
+                clean_stem.trim_matches('_'),
+                stamp
+            );
+            let save_path = dir.join(&file_name);
+            let _ = DynamicImage::ImageRgba8(rgba.clone())
+                .save_with_format(&save_path, image::ImageFormat::Png);
+
+            self.textures.push(images.add(rgba_banner_to_bevy_image(&rgba)));
+            self.lan_jpegs.push(jpeg);
+            self.titles.push(file_name.clone());
+            self.file_names.push(Some(file_name));
+            added += 1;
+        }
+
+        if added > 0 {
+            self.rotation_offset = 0;
+            self.source_label = format!("{} custom sponsor banner(s)", self.textures.len());
+            self.revision = self.revision.wrapping_add(1);
+        } else if self.textures.is_empty() {
+            self.populate_defaults(images);
+            self.revision = self.revision.wrapping_add(1);
+        }
+        added
+    }
+
+    pub fn remove_banner(&mut self, images: &mut Assets<Image>, idx: usize) {
+        if idx >= self.textures.len() || self.is_default {
+            return;
+        }
+        if let Some(Some(fname)) = self.file_names.get(idx).cloned() {
+            let _ = std::fs::remove_file(Path::new("assets/banners").join(fname));
+        }
+        self.textures.remove(idx);
+        self.lan_jpegs.remove(idx);
+        if idx < self.titles.len() {
+            self.titles.remove(idx);
+        }
+        if idx < self.file_names.len() {
+            self.file_names.remove(idx);
+        }
+
+        if self.textures.is_empty() {
+            self.populate_defaults(images);
+        } else {
+            self.source_label = format!("{} custom sponsor banner(s)", self.textures.len());
+        }
+        self.rotation_offset = 0;
+        self.revision = self.revision.wrapping_add(1);
+    }
+
+    pub fn clear_custom_banners(&mut self, images: &mut Assets<Image>) {
+        for fname in self.file_names.iter().flatten() {
+            let _ = std::fs::remove_file(Path::new("assets/banners").join(fname));
+        }
+        self.populate_defaults(images);
+        self.rotation_offset = 0;
+        self.revision = self.revision.wrapping_add(1);
+    }
+
+    pub fn set_rotate_seconds(&mut self, secs: f32) {
+        self.config.rotate_seconds = secs.clamp(5.0, 60.0);
+        self.config.save();
+        self.revision = self.revision.wrapping_add(1);
     }
 
     pub fn apply_remote_lan_banner(
@@ -177,12 +311,19 @@ impl SponsorBannerStore {
             self.textures
                 .push(images.add(rgba_banner_to_bevy_image(&fallback)));
             self.lan_jpegs.push(fb_jpeg);
+            self.titles.push(format!("LAN Banner #{}", slot + 1));
+            self.file_names.push(None);
         }
         self.textures.truncate(total_banners);
         self.lan_jpegs.truncate(total_banners);
+        self.titles.truncate(total_banners);
+        self.file_names.truncate(total_banners);
 
+        self.is_default = false;
         self.textures[banner_idx] = handle;
         self.lan_jpegs[banner_idx] = jpeg_bytes.to_vec();
+        self.titles[banner_idx] = format!("LAN Sponsor #{}", banner_idx + 1);
+        self.file_names[banner_idx] = None;
         self.source_label = format!("{total_banners} synced from LAN host");
         self.revision = self.revision.wrapping_add(1);
         Ok(())
@@ -269,7 +410,7 @@ pub fn prepare_banner_image(bytes: &[u8]) -> Result<(RgbaImage, Vec<u8>), String
     Ok((rgba, jpeg))
 }
 
-fn load_local_banner_files(dir: &Path) -> Vec<(RgbaImage, Vec<u8>)> {
+fn load_local_banner_files(dir: &Path) -> Vec<(String, RgbaImage, Vec<u8>)> {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();
     };
@@ -287,8 +428,13 @@ fn load_local_banner_files(dir: &Path) -> Vec<(RgbaImage, Vec<u8>)> {
     let mut out = Vec::new();
     for path in paths.into_iter().take(MAX_BANNERS) {
         if let Ok(bytes) = std::fs::read(&path) {
-            if let Ok(item) = prepare_banner_image(&bytes) {
-                out.push(item);
+            if let Ok((rgba, jpeg)) = prepare_banner_image(&bytes) {
+                let fname = path
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("banner.png")
+                    .to_string();
+                out.push((fname, rgba, jpeg));
             }
         }
     }
@@ -563,9 +709,14 @@ pub fn poll_network_banners_and_rotate(
             Ok(set) => {
                 store.textures.clear();
                 store.lan_jpegs.clear();
-                for (rgba, jpeg) in set.items {
+                store.titles.clear();
+                store.file_names.clear();
+                store.is_default = false;
+                for (idx, (rgba, jpeg)) in set.items.into_iter().enumerate() {
                     store.textures.push(images.add(rgba_banner_to_bevy_image(&rgba)));
                     store.lan_jpegs.push(jpeg);
+                    store.titles.push(format!("Network Banner #{}", idx + 1));
+                    store.file_names.push(None);
                 }
                 if let Some(rot) = set.rotate_seconds {
                     store.config.rotate_seconds = rot.max(3.0);

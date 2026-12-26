@@ -17,7 +17,7 @@ use crate::kart::items::{
 use crate::kart::physics::{animate_kart_parts, collect_local_input, step_all_karts};
 use crate::network::LanSession;
 use crate::state::{AppState, CharacterId, RaceEntity, RaceSettings};
-use crate::track::spline::TrackSpline;
+use crate::track::osm_import::CustomTrackStore;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ItemKind {
@@ -196,6 +196,7 @@ impl Plugin for KartPlugin {
 fn spawn_race_karts_and_items(
     mut commands: Commands,
     settings: Res<RaceSettings>,
+    custom_tracks: Res<CustomTrackStore>,
     custom: Res<CustomHumanConfig>,
     face_store: Res<FaceTextureStore>,
     lan: Res<LanSession>,
@@ -208,7 +209,7 @@ fn spawn_race_karts_and_items(
     *race_clock = RaceClock::default();
     *touch = TouchInputState::default();
 
-    let spline = TrackSpline::for_track(settings.selected_track);
+    let spline = custom_tracks.spline_for(settings.selected_track);
     spawn_item_boxes(&mut commands, &mut meshes, &mut materials, &spline);
 
     // Spawn race camera

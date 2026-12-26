@@ -15,7 +15,9 @@ use crate::character::CharacterPlugin;
 use crate::config::load_profile;
 use crate::kart::KartPlugin;
 use crate::network::NetworkPlugin;
-use crate::state::{AppState, ControlsReturnState, RaceResults, RaceSettings};
+use crate::state::{
+    AppState, BannerReturnState, ControlsReturnState, RaceResults, RaceSettings,
+};
 use crate::track::TrackPlugin;
 use crate::ui::UiPlugin;
 
@@ -48,6 +50,7 @@ pub fn run_app() {
         .insert_resource(profile.custom_human)
         .insert_resource(profile.controls)
         .init_resource::<ControlsReturnState>()
+        .init_resource::<BannerReturnState>()
         .init_resource::<RaceResults>()
         .add_plugins(
             DefaultPlugins

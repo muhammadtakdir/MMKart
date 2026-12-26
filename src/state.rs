@@ -9,6 +9,7 @@ pub enum AppState {
     Customizer,
     ControlsSettings,
     LanLobby,
+    BannerManager,
     Racing,
     RaceFinished,
 }
@@ -18,10 +19,11 @@ pub enum TrackId {
     #[default]
     MeadowCircuit,
     CanyonLoop,
+    Custom(u32),
 }
 
 impl TrackId {
-    pub fn all() -> &'static [TrackId] {
+    pub fn built_in() -> &'static [TrackId] {
         &[TrackId::MeadowCircuit, TrackId::CanyonLoop]
     }
 
@@ -29,6 +31,7 @@ impl TrackId {
         match self {
             TrackId::MeadowCircuit => "Meadow Circuit",
             TrackId::CanyonLoop => "Canyon Loop",
+            TrackId::Custom(_) => "Custom OSM Track",
         }
     }
 
@@ -36,13 +39,14 @@ impl TrackId {
         match self {
             TrackId::MeadowCircuit => "Rolling hills, wide corners, sunny valley",
             TrackId::CanyonLoop => "Banked mesa turns, elevation climb, desert speed",
+            TrackId::Custom(_) => "Imported from OpenStreetMap / GPX route",
         }
     }
 
     pub fn next(self) -> Self {
         match self {
             TrackId::MeadowCircuit => TrackId::CanyonLoop,
-            TrackId::CanyonLoop => TrackId::MeadowCircuit,
+            TrackId::CanyonLoop | TrackId::Custom(_) => TrackId::MeadowCircuit,
         }
     }
 }
@@ -181,6 +185,15 @@ pub struct ControlsReturnState(pub AppState);
 impl Default for ControlsReturnState {
     fn default() -> Self {
         Self(AppState::MainMenu)
+    }
+}
+
+#[derive(Resource, Debug, Clone, Copy)]
+pub struct BannerReturnState(pub AppState);
+
+impl Default for BannerReturnState {
+    fn default() -> Self {
+        Self(AppState::LanLobby)
     }
 }
 

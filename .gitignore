@@ -14,3 +14,4 @@ assets/banners/*.jpg
 assets/banners/*.jpeg
 assets/banners/*.webp
 assets/banners/config.json
+assets/tracks/*.json

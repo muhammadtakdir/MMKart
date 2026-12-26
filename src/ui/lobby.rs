@@ -8,8 +8,9 @@ use crate::character::custom::CustomHumanConfig;
 use crate::character::face_texture::FaceTextureStore;
 use crate::network::protocol::GAME_PORT;
 use crate::network::{build_local_net_profile, LanRole, LanSession};
-use crate::state::{AppState, MenuEntity, RaceSettings};
+use crate::state::{AppState, BannerReturnState, MenuEntity, RaceSettings};
 use crate::track::banners::{BannerConfig, SponsorBannerStore};
+use crate::track::osm_import::CustomTrackStore;
 use crate::ui::{
     spawn_compact_button, spawn_section_title, spawn_styled_button, ButtonTone, BG_CARD,
     BG_CONTROL, BG_PANEL, BORDER_HAIRLINE, SEMANTIC_GREEN, TEXT_MUTED, TEXT_PRIMARY,
@@ -23,6 +24,7 @@ pub enum LobbyBtn {
     StartLanRace,
     CycleTrack,
     ReloadBanners,
+    OpenBannerManager,
     ToggleEditIp,
     JoinManualIp,
     JoinDiscovered(SocketAddr),
@@ -52,6 +54,7 @@ pub fn setup_lobby(
     settings: Res<RaceSettings>,
     lan: Res<LanSession>,
     banner_store: Res<SponsorBannerStore>,
+    custom_tracks: Res<CustomTrackStore>,
 ) {
     commands
         .spawn((
@@ -131,13 +134,19 @@ pub fn setup_lobby(
                         );
                         spawn_compact_button(
                             row,
-                            &format!("Track: {}", settings.selected_track.label()),
+                            &format!("Track: {}", custom_tracks.label_for(settings.selected_track)),
                             ButtonTone::Secondary,
                             LobbyBtn::CycleTrack,
                         );
                         spawn_compact_button(
                             row,
-                            "Reload Banners",
+                            "Manage Banners",
+                            ButtonTone::Primary,
+                            LobbyBtn::OpenBannerManager,
+                        );
+                        spawn_compact_button(
+                            row,
+                            "Reload",
                             ButtonTone::Secondary,
                             LobbyBtn::ReloadBanners,
                         );
@@ -239,7 +248,9 @@ pub fn handle_lobby_actions(
     mut settings: ResMut<RaceSettings>,
     custom: Res<CustomHumanConfig>,
     face_store: Res<FaceTextureStore>,
+    custom_tracks: Res<CustomTrackStore>,
     mut banner_store: ResMut<SponsorBannerStore>,
+    mut banner_return: ResMut<BannerReturnState>,
     mut images: ResMut<Assets<Image>>,
     mut next_state: ResMut<NextState<AppState>>,
 ) {
@@ -260,8 +271,12 @@ pub fn handle_lobby_actions(
             }
             LobbyBtn::CycleTrack => {
                 if lan.role != LanRole::Client {
-                    settings.selected_track = settings.selected_track.next();
+                    settings.selected_track = custom_tracks.next_track(settings.selected_track);
                 }
+            }
+            LobbyBtn::OpenBannerManager => {
+                banner_return.0 = AppState::LanLobby;
+                next_state.set(AppState::BannerManager);
             }
             LobbyBtn::ReloadBanners => {
                 banner_store.config = BannerConfig::load();
@@ -295,7 +310,8 @@ pub fn handle_lobby_actions(
                 lan.join_room(*addr, profile, face_store.local_lan_jpeg.as_deref());
             }
             LobbyBtn::StartLanRace => {
-                if lan.start_lan_race(settings.selected_track, settings.total_laps) {
+                let custom_def = custom_tracks.get(settings.selected_track).cloned();
+                if lan.start_lan_race(settings.selected_track, settings.total_laps, custom_def) {
                     settings.is_lan_race = true;
                     next_state.set(AppState::Racing);
                 } else {
@@ -347,6 +363,7 @@ pub fn refresh_lobby_dynamic_lists(
     lan: Res<LanSession>,
     settings: Res<RaceSettings>,
     banner_store: Res<SponsorBannerStore>,
+    custom_tracks: Res<CustomTrackStore>,
     mut status_q: Query<&mut Text, With<LobbyStatusText>>,
     mut banner_q: Query<
         &mut Text,
@@ -392,7 +409,7 @@ pub fn refresh_lobby_dynamic_lists(
             if matches!(btn, LobbyBtn::CycleTrack) {
                 for child in children.iter() {
                     if let Ok(mut t) = any_text.get_mut(child) {
-                        **t = format!("Track: {}", settings.selected_track.label());
+                        **t = format!("Track: {}", custom_tracks.label_for(settings.selected_track));
                     }
                 }
             }

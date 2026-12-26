@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="MMKart Sample OSM Route">
+  <metadata>
+    <name>Sample City Loop</name>
+  </metadata>
+  <trk>
+    <name>Sample City Loop</name>
+    <trkseg>
+      <trkpt lat="-6.1754" lon="106.8240"><ele>10.0</ele></trkpt>
+      <trkpt lat="-6.1732" lon="106.8242"><ele>11.5</ele></trkpt>
+      <trkpt lat="-6.1726" lon="106.8266"><ele>13.0</ele></trkpt>
+      <trkpt lat="-6.1735" lon="106.8294"><ele>14.0</ele></trkpt>
+      <trkpt lat="-6.1756" lon="106.8296"><ele>12.0</ele></trkpt>
+      <trkpt lat="-6.1765" lon="106.8276"><ele>11.0</ele></trkpt>
+      <trkpt lat="-6.1784" lon="106.8286"><ele>10.5</ele></trkpt>
+      <trkpt lat="-6.1795" lon="106.8262"><ele>9.5</ele></trkpt>
+      <trkpt lat="-6.1782" lon="106.8238"><ele>9.8</ele></trkpt>
+    </trkseg>
+  </trk>
+</gpx>

@@ -99,6 +99,7 @@ pub fn sync_preview_kart(
             | AppState::CharacterSelect
             | AppState::Customizer
             | AppState::ControlsSettings
+            | AppState::BannerManager
             | AppState::LanLobby
     );
     if !in_preview_state {

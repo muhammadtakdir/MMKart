@@ -16,6 +16,8 @@ use crate::network::protocol::{
 use crate::network::transport::{detect_local_lan_ip, LanTransport};
 use crate::state::{AppState, CharacterId, RaceSettings, TrackId};
 use crate::track::banners::SponsorBannerStore;
+use crate::track::osm_import::{CustomTrackDef, CustomTrackStore};
+use crate::track::preview::TrackPreviewStore;
 use crate::track::ActiveTrack;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -190,7 +192,12 @@ impl LanSession {
         self.status_text = "Ready to host or join a LAN room".to_string();
     }
 
-    pub fn start_lan_race(&mut self, track: TrackId, total_laps: u8) -> bool {
+    pub fn start_lan_race(
+        &mut self,
+        track: TrackId,
+        total_laps: u8,
+        custom_track: Option<CustomTrackDef>,
+    ) -> bool {
         if self.role != LanRole::Host || self.lobby_players.is_empty() {
             return false;
         }
@@ -199,6 +206,7 @@ impl LanSession {
             track,
             total_laps,
             grid: self.grid_players.clone(),
+            custom_track,
         };
         if let Some(ref transport) = self.transport {
             for &addr in self.clients.keys() {
@@ -259,6 +267,8 @@ fn poll_lan_discovery_and_packets(
     mut settings: ResMut<RaceSettings>,
     mut face_store: ResMut<FaceTextureStore>,
     mut banner_store: ResMut<SponsorBannerStore>,
+    mut custom_tracks: ResMut<CustomTrackStore>,
+    mut track_previews: ResMut<TrackPreviewStore>,
     mut images: ResMut<Assets<Image>>,
     mut remote_karts: Query<(&mut Kart, &mut RemotePlayerKart)>,
     mut race_clock: ResMut<RaceClock>,
@@ -492,8 +502,18 @@ fn poll_lan_discovery_and_packets(
                 track,
                 total_laps,
                 grid,
+                custom_track,
             } if lan.role == LanRole::Client => {
-                settings.selected_track = track;
+                let effective_track = if let Some(def) = custom_track {
+                    let tid = custom_tracks.upsert_track(def);
+                    let spline = custom_tracks.spline_for(tid);
+                    let theme = custom_tracks.theme_for(tid);
+                    track_previews.insert_or_update(&mut images, tid, &spline, theme);
+                    tid
+                } else {
+                    track
+                };
+                settings.selected_track = effective_track;
                 settings.total_laps = total_laps;
                 settings.is_lan_race = true;
                 lan.grid_players = grid;

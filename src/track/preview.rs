@@ -6,6 +6,7 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use image::{Rgba, RgbaImage};
 
 use crate::state::TrackId;
+use crate::track::osm_import::{CustomTrackStore, CustomTrackTheme};
 use crate::track::spline::TrackSpline;
 
 pub const PREVIEW_W: u32 = 264;
@@ -23,16 +24,20 @@ pub struct TrackPreviewStore {
     pub entries: HashMap<TrackId, TrackPreviewEntry>,
 }
 
-pub fn init_track_previews(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
-    let mut entries = HashMap::new();
-    for &id in TrackId::all() {
-        let spline = TrackSpline::for_track(id);
+impl TrackPreviewStore {
+    pub fn insert_or_update(
+        &mut self,
+        images: &mut Assets<Image>,
+        id: TrackId,
+        spline: &TrackSpline,
+        theme: CustomTrackTheme,
+    ) {
         let max_elev = spline
             .samples
             .iter()
             .map(|s| s.pos.y)
             .fold(f32::MIN, f32::max);
-        let rgba = render_track_preview_rgba(&spline, id);
+        let rgba = render_track_preview_rgba(spline, theme);
         let texture = images.add(Image::new(
             Extent3d {
                 width: PREVIEW_W,
@@ -44,7 +49,7 @@ pub fn init_track_previews(mut commands: Commands, mut images: ResMut<Assets<Ima
             TextureFormat::Rgba8UnormSrgb,
             RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
         ));
-        entries.insert(
+        self.entries.insert(
             id,
             TrackPreviewEntry {
                 texture,
@@ -53,28 +58,46 @@ pub fn init_track_previews(mut commands: Commands, mut images: ResMut<Assets<Ima
             },
         );
     }
-    commands.insert_resource(TrackPreviewStore { entries });
 }
 
-pub fn render_track_preview_rgba(spline: &TrackSpline, id: TrackId) -> RgbaImage {
-    let (bg_col, grid_col, border_col, road_col) = match id {
-        TrackId::MeadowCircuit => (
+pub fn init_track_previews(
+    mut commands: Commands,
+    mut images: ResMut<Assets<Image>>,
+    custom_tracks: Res<CustomTrackStore>,
+) {
+    let mut store = TrackPreviewStore::default();
+    for id in custom_tracks.all_track_ids() {
+        let spline = custom_tracks.spline_for(id);
+        let theme = custom_tracks.theme_for(id);
+        store.insert_or_update(&mut images, id, &spline, theme);
+    }
+    commands.insert_resource(store);
+}
+
+pub fn render_track_preview_rgba(spline: &TrackSpline, theme: CustomTrackTheme) -> RgbaImage {
+    let (bg_col, grid_col, border_col, road_col) = match theme {
+        CustomTrackTheme::Meadow => (
             Rgba([18, 28, 24, 255]),
             Rgba([28, 44, 36, 255]),
             Rgba([54, 72, 62, 255]),
             [185u8, 198, 190],
         ),
-        TrackId::CanyonLoop => (
+        CustomTrackTheme::Canyon => (
             Rgba([30, 21, 18, 255]),
             Rgba([48, 32, 26, 255]),
             Rgba([82, 54, 42, 255]),
             [218u8, 178, 146],
         ),
+        CustomTrackTheme::CityAsphalt => (
+            Rgba([20, 23, 30, 255]),
+            Rgba([32, 37, 48, 255]),
+            Rgba([64, 74, 92, 255]),
+            [196u8, 204, 216],
+        ),
     };
 
     let mut img = RgbaImage::from_pixel(PREVIEW_W, PREVIEW_H, bg_col);
 
-    // Subtle 24px grid + 1px hairline border
     for y in 0..PREVIEW_H {
         for x in 0..PREVIEW_W {
             if x == 0 || x == PREVIEW_W - 1 || y == 0 || y == PREVIEW_H - 1 {
@@ -119,14 +142,12 @@ pub fn render_track_preview_rgba(spline: &TrackSpline, id: TrackId) -> RgbaImage
     let n = spline.samples.len();
     let elev_span = (max_y - min_y).max(0.5);
 
-    // Outer dark road casing
     for i in 0..n {
         let a = to_px(spline.samples[i].pos);
         let b = to_px(spline.samples[(i + 1) % n].pos);
         draw_thick_line(&mut img, a, b, 6, Rgba([10, 12, 15, 255]));
     }
 
-    // Road ribbon shaded slightly brighter on elevated hills
     for i in 0..n {
         let s0 = &spline.samples[i];
         let s1 = &spline.samples[(i + 1) % n];
@@ -141,21 +162,18 @@ pub fn render_track_preview_rgba(spline: &TrackSpline, id: TrackId) -> RgbaImage
         draw_thick_line(&mut img, to_px(s0.pos), to_px(s1.pos), 4, col);
     }
 
-    // Crisp centerline
     for i in 0..n {
         let a = to_px(spline.samples[i].pos);
         let b = to_px(spline.samples[(i + 1) % n].pos);
         draw_thick_line(&mut img, a, b, 1, Rgba([244, 245, 247, 200]));
     }
 
-    // Boost pad markers (cyan)
     for frac in [0.14f32, 0.38, 0.62, 0.84] {
         let s = spline.sample_at_distance(spline.total_length * frac);
         let (cx, cy) = to_px(s.pos);
         draw_disc(&mut img, cx, cy, 3, Rgba([30, 216, 242, 255]));
     }
 
-    // Start/Finish marker (racing crimson + white core)
     let start = spline.sample_at_distance(0.0);
     let (sx, sy) = to_px(start.pos);
     draw_disc(&mut img, sx, sy, 6, Rgba([224, 58, 54, 255]));
@@ -197,9 +215,14 @@ mod tests {
 
     #[test]
     fn generates_valid_track_preview_images() {
-        for &id in TrackId::all() {
+        for &id in TrackId::built_in() {
             let spline = TrackSpline::for_track(id);
-            let img = render_track_preview_rgba(&spline, id);
+            let theme = match id {
+                TrackId::MeadowCircuit => CustomTrackTheme::Meadow,
+                TrackId::CanyonLoop => CustomTrackTheme::Canyon,
+                TrackId::Custom(_) => CustomTrackTheme::CityAsphalt,
+            };
+            let img = render_track_preview_rgba(&spline, theme);
             assert_eq!(img.dimensions(), (PREVIEW_W, PREVIEW_H));
             let unique_colors: std::collections::HashSet<[u8; 4]> =
                 img.pixels().map(|p| p.0).collect();

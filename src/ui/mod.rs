@@ -1,3 +1,4 @@
+pub mod banners;
 pub mod controls;
 pub mod customizer;
 pub mod hud;
@@ -7,6 +8,10 @@ pub mod menu;
 use bevy::prelude::*;
 
 use crate::state::{AppState, MenuEntity};
+use crate::ui::banners::{
+    handle_banner_drag_and_drop, handle_banner_manager_actions, refresh_banner_manager_ui,
+    setup_banner_manager,
+};
 use crate::ui::controls::{
     capture_control_rebind, handle_controls_actions, setup_controls_settings, update_controls_ui,
     RebindState,
@@ -59,6 +64,8 @@ impl Plugin for UiPlugin {
             .add_systems(OnExit(AppState::Customizer), cleanup_menu_entities)
             .add_systems(OnEnter(AppState::ControlsSettings), setup_controls_settings)
             .add_systems(OnExit(AppState::ControlsSettings), cleanup_menu_entities)
+            .add_systems(OnEnter(AppState::BannerManager), setup_banner_manager)
+            .add_systems(OnExit(AppState::BannerManager), cleanup_menu_entities)
             .add_systems(OnEnter(AppState::LanLobby), setup_lobby)
             .add_systems(OnExit(AppState::LanLobby), cleanup_menu_entities)
             .add_systems(OnEnter(AppState::Racing), setup_hud)
@@ -91,6 +98,15 @@ impl Plugin for UiPlugin {
                     update_controls_ui,
                 )
                     .run_if(in_state(AppState::ControlsSettings)),
+            )
+            .add_systems(
+                Update,
+                (
+                    handle_banner_manager_actions,
+                    handle_banner_drag_and_drop,
+                    refresh_banner_manager_ui,
+                )
+                    .run_if(in_state(AppState::BannerManager)),
             )
             .add_systems(
                 Update,
@@ -246,6 +262,7 @@ mod tests {
         schedule.add_systems((
             update_customizer_labels,
             update_controls_ui,
+            refresh_banner_manager_ui,
             refresh_lobby_dynamic_lists,
             update_hud,
             update_character_select_labels,

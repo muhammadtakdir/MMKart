@@ -44,6 +44,7 @@ impl TrackSpline {
         let cps = match id {
             TrackId::MeadowCircuit => meadow_control_points(),
             TrackId::CanyonLoop => canyon_control_points(),
+            TrackId::Custom(_) => meadow_control_points(),
         };
         Self::from_control_points(id, &cps, 240)
     }
@@ -311,7 +312,7 @@ mod tests {
 
     #[test]
     fn spline_samples_and_projection_are_consistent() {
-        for track in TrackId::all() {
+        for track in TrackId::built_in() {
             let spline = TrackSpline::for_track(*track);
             assert!(spline.total_length > 400.0);
             assert_eq!(spline.samples.len(), 240);

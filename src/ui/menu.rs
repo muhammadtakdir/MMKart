@@ -5,7 +5,11 @@ use crate::character::face_texture::FaceTextureStore;
 use crate::config::save_profile;
 use crate::controls::ControlSettings;
 use crate::network::LanSession;
-use crate::state::{AppState, CharacterId, ControlsReturnState, MenuEntity, RaceSettings, TrackId};
+use crate::state::{
+    AppState, BannerReturnState, CharacterId, ControlsReturnState, MenuEntity, RaceSettings,
+    TrackId,
+};
+use crate::track::osm_import::CustomTrackStore;
 use crate::track::preview::TrackPreviewStore;
 use crate::ui::{
     spawn_compact_button, spawn_section_title, spawn_styled_button, ButtonTone, BG_CARD, BG_PANEL,
@@ -19,6 +23,7 @@ pub enum MainMenuBtn {
     Customizer,
     LanLobby,
     Controls,
+    SponsorBanners,
     ToggleTouch,
     ToggleCockpitDefault,
     Quit,
@@ -37,6 +42,7 @@ pub enum CharSelectBtn {
     OpenCustomizer,
     OpenControls,
     PickTrack(TrackId),
+    ImportOsmTrack,
     SetLaps(u8),
     StartRace,
     Back,
@@ -57,9 +63,13 @@ pub struct TrackPreviewTitleText;
 #[derive(Component)]
 pub struct TrackPreviewStatsText;
 
+#[derive(Component)]
+pub struct TrackButtonsContainer;
+
 pub fn setup_main_menu(
     mut commands: Commands,
     settings: Res<RaceSettings>,
+    custom_tracks: Res<CustomTrackStore>,
     mut lan: ResMut<LanSession>,
 ) {
     lan.leave_room();
@@ -70,7 +80,7 @@ pub fn setup_main_menu(
             Node {
                 width: Val::Percent(100.0),
                 height: Val::Percent(100.0),
-                padding: UiRect::all(Val::Px(24.0)),
+                padding: UiRect::all(Val::Px(20.0)),
                 justify_content: JustifyContent::FlexStart,
                 align_items: AlignItems::Stretch,
                 ..default()
@@ -80,9 +90,9 @@ pub fn setup_main_menu(
             root.spawn((
                 Node {
                     width: Val::Px(396.0),
-                    padding: UiRect::all(Val::Px(24.0)),
+                    padding: UiRect::all(Val::Px(20.0)),
                     flex_direction: FlexDirection::Column,
-                    row_gap: Val::Px(12.0),
+                    row_gap: Val::Px(8.0),
                     border: UiRect::all(Val::Px(1.0)),
                     ..default()
                 },
@@ -131,7 +141,7 @@ pub fn setup_main_menu(
                             Text::new(format!(
                                 "Driver: {}   |   Track: {}",
                                 settings.selected_character.label(),
-                                settings.selected_track.label()
+                                custom_tracks.label_for(settings.selected_track)
                             )),
                             TextFont {
                                 font_size: 13.0,
@@ -183,6 +193,12 @@ pub fn setup_main_menu(
                 );
                 spawn_styled_button(
                     panel,
+                    "Sponsor Banners (Host)",
+                    ButtonTone::Secondary,
+                    MainMenuBtn::SponsorBanners,
+                );
+                spawn_styled_button(
+                    panel,
                     &format!("Camera: {}", settings.camera_mode.label()),
                     ButtonTone::Secondary,
                     MainMenuBtn::ToggleCockpitDefault,
@@ -224,6 +240,7 @@ pub fn handle_main_menu_actions(
     custom: Res<CustomHumanConfig>,
     controls: Res<ControlSettings>,
     mut return_state: ResMut<ControlsReturnState>,
+    mut banner_return: ResMut<BannerReturnState>,
     mut next_state: ResMut<NextState<AppState>>,
     mut exit: EventWriter<AppExit>,
 ) {
@@ -249,6 +266,10 @@ pub fn handle_main_menu_actions(
             MainMenuBtn::Controls => {
                 return_state.0 = AppState::MainMenu;
                 next_state.set(AppState::ControlsSettings);
+            }
+            MainMenuBtn::SponsorBanners => {
+                banner_return.0 = AppState::MainMenu;
+                next_state.set(AppState::BannerManager);
             }
             MainMenuBtn::ToggleCockpitDefault => {
                 settings.camera_mode = settings.camera_mode.toggle();
@@ -282,6 +303,7 @@ pub fn setup_character_select(
     mut commands: Commands,
     settings: Res<RaceSettings>,
     face_store: Res<FaceTextureStore>,
+    custom_tracks: Res<CustomTrackStore>,
     track_previews: Res<TrackPreviewStore>,
 ) {
     commands
@@ -350,7 +372,7 @@ pub fn setup_character_select(
                     Text::new(format!(
                         "{} - {}",
                         settings.selected_character.tagline(),
-                        settings.selected_track.subtitle()
+                        custom_tracks.subtitle_for(settings.selected_track)
                     )),
                     TextFont {
                         font_size: 12.0,
@@ -423,15 +445,20 @@ pub fn setup_character_select(
                         });
                     });
 
-                spawn_section_title(panel, "Select Track");
+                spawn_section_title(panel, "Select Track (or import OpenStreetMap GPX / GeoJSON)");
                 panel
-                    .spawn(Node {
-                        column_gap: Val::Px(8.0),
-                        flex_direction: FlexDirection::Row,
-                        ..default()
-                    })
+                    .spawn((
+                        TrackButtonsContainer,
+                        Node {
+                            column_gap: Val::Px(6.0),
+                            row_gap: Val::Px(6.0),
+                            flex_direction: FlexDirection::Row,
+                            flex_wrap: FlexWrap::Wrap,
+                            ..default()
+                        },
+                    ))
                     .with_children(|row| {
-                        for &tid in TrackId::all() {
+                        for tid in custom_tracks.all_track_ids() {
                             let tone = if settings.selected_track == tid {
                                 ButtonTone::Active
                             } else {
@@ -439,11 +466,17 @@ pub fn setup_character_select(
                             };
                             spawn_compact_button(
                                 row,
-                                tid.label(),
+                                &custom_tracks.label_for(tid),
                                 tone,
                                 CharSelectBtn::PickTrack(tid),
                             );
                         }
+                        spawn_compact_button(
+                            row,
+                            "+ Import OSM / GPX",
+                            ButtonTone::Secondary,
+                            CharSelectBtn::ImportOsmTrack,
+                        );
                     });
 
                 spawn_section_title(panel, "Laps");
@@ -515,7 +548,10 @@ pub fn setup_character_select(
                 .with_children(|card| {
                     card.spawn((
                         TrackPreviewTitleText,
-                        Text::new(format!("Track Preview - {}", settings.selected_track.label())),
+                        Text::new(format!(
+                            "Track Preview - {}",
+                            custom_tracks.label_for(settings.selected_track)
+                        )),
                         TextFont {
                             font_size: 13.0,
                             ..default()
@@ -555,6 +591,8 @@ pub fn handle_character_select_actions(
     mut custom: ResMut<CustomHumanConfig>,
     controls: Res<ControlSettings>,
     mut face_store: ResMut<FaceTextureStore>,
+    mut custom_tracks: ResMut<CustomTrackStore>,
+    mut track_previews: ResMut<TrackPreviewStore>,
     mut images: ResMut<Assets<Image>>,
     mut return_state: ResMut<ControlsReturnState>,
     mut next_state: ResMut<NextState<AppState>>,
@@ -610,6 +648,28 @@ pub fn handle_character_select_actions(
                 settings.selected_track = *tid;
                 save_profile(&settings, &custom, &controls);
             }
+            CharSelectBtn::ImportOsmTrack => {
+                #[cfg(not(target_os = "android"))]
+                {
+                    if let Some(path) = rfd::FileDialog::new()
+                        .add_filter("OSM Route (GPX / GeoJSON)", &["gpx", "geojson", "json"])
+                        .pick_file()
+                    {
+                        match custom_tracks.import_from_path(&path) {
+                            Ok(new_id) => {
+                                let spline = custom_tracks.spline_for(new_id);
+                                let theme = custom_tracks.theme_for(new_id);
+                                track_previews.insert_or_update(&mut images, new_id, &spline, theme);
+                                settings.selected_track = new_id;
+                                save_profile(&settings, &custom, &controls);
+                            }
+                            Err(err) => {
+                                custom_tracks.last_status = Some(err);
+                            }
+                        }
+                    }
+                }
+            }
             CharSelectBtn::SetLaps(laps) => {
                 settings.total_laps = *laps;
             }
@@ -625,8 +685,10 @@ pub fn handle_character_select_actions(
 }
 
 pub fn update_character_select_labels(
+    mut commands: Commands,
     settings: Res<RaceSettings>,
     face_store: Res<FaceTextureStore>,
+    custom_tracks: Res<CustomTrackStore>,
     track_previews: Res<TrackPreviewStore>,
     mut btn_q: Query<(&CharSelectBtn, &mut ButtonTone, &mut BackgroundColor), With<Button>>,
     mut summary_q: Query<&mut Text, With<CharSummaryText>>,
@@ -647,6 +709,8 @@ pub fn update_character_select_labels(
         &mut ImageNode,
         (With<TrackPreviewImage>, Without<CharSelectFacePreview>),
     >,
+    track_container_q: Query<Entity, With<TrackButtonsContainer>>,
+    children_q: Query<&Children>,
 ) {
     if face_store.is_changed() {
         for mut img in &mut face_q {
@@ -654,7 +718,38 @@ pub fn update_character_select_labels(
         }
     }
 
-    if !settings.is_changed() {
+    if custom_tracks.is_changed() {
+        if let Ok(container) = track_container_q.single() {
+            if let Ok(kids) = children_q.get(container) {
+                for k in kids.iter() {
+                    commands.entity(k).despawn();
+                }
+            }
+            commands.entity(container).with_children(|row| {
+                for tid in custom_tracks.all_track_ids() {
+                    let tone = if settings.selected_track == tid {
+                        ButtonTone::Active
+                    } else {
+                        ButtonTone::Secondary
+                    };
+                    spawn_compact_button(
+                        row,
+                        &custom_tracks.label_for(tid),
+                        tone,
+                        CharSelectBtn::PickTrack(tid),
+                    );
+                }
+                spawn_compact_button(
+                    row,
+                    "+ Import OSM / GPX",
+                    ButtonTone::Secondary,
+                    CharSelectBtn::ImportOsmTrack,
+                );
+            });
+        }
+    }
+
+    if !settings.is_changed() && !custom_tracks.is_changed() {
         return;
     }
     for (btn, mut tone, mut bg) in &mut btn_q {
@@ -677,11 +772,15 @@ pub fn update_character_select_labels(
     }
 
     if let Ok(mut text) = summary_q.single_mut() {
-        **text = format!(
-            "{} - {}",
-            settings.selected_character.tagline(),
-            settings.selected_track.subtitle()
-        );
+        if let Some(ref status) = custom_tracks.last_status {
+            **text = format!("{status} - {}", custom_tracks.subtitle_for(settings.selected_track));
+        } else {
+            **text = format!(
+                "{} - {}",
+                settings.selected_character.tagline(),
+                custom_tracks.subtitle_for(settings.selected_track)
+            );
+        }
     }
 
     if let Some(entry) = track_previews.entries.get(&settings.selected_track) {
@@ -689,7 +788,10 @@ pub fn update_character_select_labels(
             img.image = entry.texture.clone();
         }
         if let Ok(mut t) = tp_title_q.single_mut() {
-            **t = format!("Track Preview - {}", settings.selected_track.label());
+            **t = format!(
+                "Track Preview - {}",
+                custom_tracks.label_for(settings.selected_track)
+            );
         }
         if let Ok(mut t) = tp_stats_q.single_mut() {
             **t = format!(

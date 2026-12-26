@@ -25,6 +25,7 @@ impl Plugin for CharacterPlugin {
             .add_systems(OnEnter(AppState::CharacterSelect), setup_preview_stage)
             .add_systems(OnEnter(AppState::Customizer), setup_preview_stage)
             .add_systems(OnEnter(AppState::ControlsSettings), setup_preview_stage)
+            .add_systems(OnEnter(AppState::BannerManager), setup_preview_stage)
             .add_systems(OnEnter(AppState::LanLobby), setup_preview_stage)
             .add_systems(OnEnter(AppState::Racing), cleanup_preview_stage)
             .add_systems(
