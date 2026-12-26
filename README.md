@@ -17,6 +17,24 @@
   - Automatic chunked transfer of custom face photos over LAN so every player sees each other's custom faces in the race.
 - **2 Procedural 3D Circuits & Arcade Gameplay**:
   - **Meadow Circuit** & **Canyon Loop** with hills, banked corners, boost pads, item boxes (`Turbo`, `Shield`, `Cake`, `Banana`), drift mini-turbo, and AI opponents.
+- **Automatic Track Sponsor Banners (Local, HTTP & LAN Sync)**:
+  - 10 trackside 3D billboards + Start/Finish Gantry banner automatically load from `assets/banners/` or an HTTP banner manifest (`MMKART_BANNER_URL` / `assets/banners/config.json`) and sync from Host to all LAN players automatically.
+
+## Automatic Network Sponsor Banners
+
+Start the included zero-dependency banner server on any PC in your LAN:
+
+```bash
+python tools/banner_server.py --dir assets/banners --port 8080 --campaign "YourCompany"
+```
+
+Then run MMKart pointing to that manifest URL (or save it in `assets/banners/config.json` — see [assets/banners/README.md](assets/banners/README.md)):
+
+```bash
+MMKART_BANNER_URL=http://192.168.1.10:8080/banners.json cargo run --release
+```
+
+When hosting a LAN room, connected clients automatically receive the Host's active banners over UDP without manual setup.
 
 ## License & Commercial Use
 

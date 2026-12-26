@@ -1,9 +1,14 @@
+pub mod banners;
 pub mod mesh;
 pub mod spline;
 
 use bevy::prelude::*;
 
 use crate::state::{AppState, RaceEntity, RaceSettings, TrackId};
+use crate::track::banners::{
+    init_sponsor_banners, poll_network_banners_and_rotate, spawn_track_billboards,
+    sync_billboard_materials, SponsorBannerStore,
+};
 use crate::track::mesh::spawn_track_environment;
 use crate::track::spline::TrackSpline;
 
@@ -21,6 +26,12 @@ impl Plugin for TrackPlugin {
             id: TrackId::MeadowCircuit,
             spline: TrackSpline::for_track(TrackId::MeadowCircuit),
         })
+        .add_systems(Startup, init_sponsor_banners)
+        .add_systems(Update, poll_network_banners_and_rotate)
+        .add_systems(
+            Update,
+            sync_billboard_materials.run_if(in_state(AppState::Racing)),
+        )
         .add_systems(OnEnter(AppState::Racing), setup_track_scene)
         .add_systems(OnExit(AppState::RaceFinished), cleanup_race_entities)
         .add_systems(OnEnter(AppState::MainMenu), cleanup_race_entities)
@@ -31,12 +42,12 @@ impl Plugin for TrackPlugin {
 fn setup_track_scene(
     mut commands: Commands,
     settings: Res<RaceSettings>,
+    banner_store: Res<SponsorBannerStore>,
     mut active_track: ResMut<ActiveTrack>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     existing: Query<Entity, With<RaceEntity>>,
 ) {
-    // Only spawn if not already spawned (e.g. clean entry)
     for entity in &existing {
         commands.entity(entity).despawn();
     }
@@ -45,7 +56,6 @@ fn setup_track_scene(
     active_track.id = settings.selected_track;
     active_track.spline = spline.clone();
 
-    // Directional Sunlight + Ambient
     let (sun_color, sun_illuminance, sky_ambient) = match settings.selected_track {
         TrackId::MeadowCircuit => (
             Color::srgb(1.0, 0.96, 0.88),
@@ -82,6 +92,14 @@ fn setup_track_scene(
         &mut materials,
         &spline,
         settings.selected_track,
+    );
+
+    spawn_track_billboards(
+        &mut commands,
+        &mut meshes,
+        &mut materials,
+        &spline,
+        &banner_store,
     );
 }
 

@@ -9,3 +9,8 @@ assets/faces/*.png
 assets/faces/*.jpg
 assets/faces/*.jpeg
 assets/faces/*.webp
+assets/banners/*.png
+assets/banners/*.jpg
+assets/banners/*.jpeg
+assets/banners/*.webp
+assets/banners/config.json

@@ -9,6 +9,7 @@ use crate::character::face_texture::FaceTextureStore;
 use crate::network::protocol::GAME_PORT;
 use crate::network::{build_local_net_profile, LanRole, LanSession};
 use crate::state::{AppState, MenuEntity, RaceSettings};
+use crate::track::banners::{BannerConfig, SponsorBannerStore};
 use crate::ui::{
     spawn_compact_button, spawn_section_title, spawn_styled_button, ButtonTone, BG_CARD,
     BG_CONTROL, BG_PANEL, BORDER_HAIRLINE, SEMANTIC_GREEN, TEXT_MUTED, TEXT_PRIMARY,
@@ -21,6 +22,7 @@ pub enum LobbyBtn {
     LeaveRoom,
     StartLanRace,
     CycleTrack,
+    ReloadBanners,
     ToggleEditIp,
     JoinManualIp,
     JoinDiscovered(SocketAddr),
@@ -29,6 +31,9 @@ pub enum LobbyBtn {
 
 #[derive(Component)]
 pub struct LobbyStatusText;
+
+#[derive(Component)]
+pub struct LobbyBannerStatusText;
 
 #[derive(Component)]
 pub struct LobbyIpText;
@@ -42,7 +47,12 @@ pub struct DiscoveredRoomsContainer;
 #[derive(Component)]
 pub struct PlayersRosterContainer;
 
-pub fn setup_lobby(mut commands: Commands, settings: Res<RaceSettings>, lan: Res<LanSession>) {
+pub fn setup_lobby(
+    mut commands: Commands,
+    settings: Res<RaceSettings>,
+    lan: Res<LanSession>,
+    banner_store: Res<SponsorBannerStore>,
+) {
     commands
         .spawn((
             MenuEntity,
@@ -88,6 +98,15 @@ pub fn setup_lobby(mut commands: Commands, settings: Res<RaceSettings>, lan: Res
                     },
                     TextColor(SEMANTIC_GREEN),
                 ));
+                panel.spawn((
+                    LobbyBannerStatusText,
+                    Text::new(format!("Track banners: {}", banner_store.source_label)),
+                    TextFont {
+                        font_size: 12.0,
+                        ..default()
+                    },
+                    TextColor(TEXT_MUTED),
+                ));
 
                 panel
                     .spawn(Node {
@@ -115,6 +134,12 @@ pub fn setup_lobby(mut commands: Commands, settings: Res<RaceSettings>, lan: Res
                             &format!("Track: {}", settings.selected_track.label()),
                             ButtonTone::Secondary,
                             LobbyBtn::CycleTrack,
+                        );
+                        spawn_compact_button(
+                            row,
+                            "Reload Banners",
+                            ButtonTone::Secondary,
+                            LobbyBtn::ReloadBanners,
                         );
                     });
 
@@ -214,6 +239,8 @@ pub fn handle_lobby_actions(
     mut settings: ResMut<RaceSettings>,
     custom: Res<CustomHumanConfig>,
     face_store: Res<FaceTextureStore>,
+    mut banner_store: ResMut<SponsorBannerStore>,
+    mut images: ResMut<Assets<Image>>,
     mut next_state: ResMut<NextState<AppState>>,
 ) {
     for (interaction, btn) in &interaction_q {
@@ -235,6 +262,10 @@ pub fn handle_lobby_actions(
                 if lan.role != LanRole::Client {
                     settings.selected_track = settings.selected_track.next();
                 }
+            }
+            LobbyBtn::ReloadBanners => {
+                banner_store.config = BannerConfig::load();
+                banner_store.load_local_and_trigger_network(&mut images);
             }
             LobbyBtn::ToggleEditIp => {
                 lan.ip_editing = !lan.ip_editing;
@@ -315,12 +346,28 @@ pub fn refresh_lobby_dynamic_lists(
     mut commands: Commands,
     lan: Res<LanSession>,
     settings: Res<RaceSettings>,
+    banner_store: Res<SponsorBannerStore>,
     mut status_q: Query<&mut Text, With<LobbyStatusText>>,
-    mut ip_q: Query<&mut Text, (With<LobbyIpText>, Without<LobbyStatusText>)>,
+    mut banner_q: Query<
+        &mut Text,
+        (With<LobbyBannerStatusText>, Without<LobbyStatusText>),
+    >,
+    mut ip_q: Query<
+        &mut Text,
+        (
+            With<LobbyIpText>,
+            Without<LobbyStatusText>,
+            Without<LobbyBannerStatusText>,
+        ),
+    >,
     btn_q: Query<(&LobbyBtn, &Children), With<Button>>,
     mut any_text: Query<
         &mut Text,
-        (Without<LobbyStatusText>, Without<LobbyIpText>),
+        (
+            Without<LobbyStatusText>,
+            Without<LobbyBannerStatusText>,
+            Without<LobbyIpText>,
+        ),
     >,
     rooms_container: Query<Entity, With<DiscoveredRoomsContainer>>,
     roster_container: Query<Entity, With<PlayersRosterContainer>>,
@@ -328,6 +375,9 @@ pub fn refresh_lobby_dynamic_lists(
 ) {
     if let Ok(mut t) = status_q.single_mut() {
         **t = lan.status_text.clone();
+    }
+    if let Ok(mut t) = banner_q.single_mut() {
+        **t = format!("Track banners: {}", banner_store.source_label);
     }
     if let Ok(mut t) = ip_q.single_mut() {
         **t = if lan.ip_editing {

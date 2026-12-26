@@ -10,11 +10,12 @@ use crate::character::custom::CustomHumanConfig;
 use crate::character::face_texture::FaceTextureStore;
 use crate::kart::{Kart, LocalPlayerKart, RaceClock, RemotePlayerKart};
 use crate::network::protocol::{
-    split_face_chunks, DiscoveryBeacon, FaceReassembler, KartStatePacket, NetPacket,
-    PlayerNetProfile, GAME_PORT,
+    split_banner_chunks, split_face_chunks, DiscoveryBeacon, FaceReassembler, KartStatePacket,
+    NetPacket, PlayerNetProfile, GAME_PORT,
 };
 use crate::network::transport::{detect_local_lan_ip, LanTransport};
 use crate::state::{AppState, CharacterId, RaceSettings, TrackId};
+use crate::track::banners::SponsorBannerStore;
 use crate::track::ActiveTrack;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -54,6 +55,8 @@ pub struct LanSession {
     snapshot_tick: u32,
     face_reassemblers: HashMap<u32, FaceReassembler>,
     raw_face_jpegs: HashMap<u32, Vec<u8>>,
+    banner_reassemblers: HashMap<u8, FaceReassembler>,
+    last_broadcast_banner_rev: u64,
 }
 
 impl Default for LanSession {
@@ -79,6 +82,8 @@ impl Default for LanSession {
             snapshot_tick: 0,
             face_reassemblers: HashMap::new(),
             raw_face_jpegs: HashMap::new(),
+            banner_reassemblers: HashMap::new(),
+            last_broadcast_banner_rev: 0,
         }
     }
 }
@@ -253,6 +258,7 @@ fn poll_lan_discovery_and_packets(
     mut lan: ResMut<LanSession>,
     mut settings: ResMut<RaceSettings>,
     mut face_store: ResMut<FaceTextureStore>,
+    mut banner_store: ResMut<SponsorBannerStore>,
     mut images: ResMut<Assets<Image>>,
     mut remote_karts: Query<(&mut Kart, &mut RemotePlayerKart)>,
     mut race_clock: ResMut<RaceClock>,
@@ -377,10 +383,17 @@ fn poll_lan_discovery_and_packets(
                             transport.send_packet(src_addr, &chunk);
                         }
                     }
+                    let total_banners = banner_store.lan_jpegs.len() as u8;
+                    for (idx, b_jpeg) in banner_store.lan_jpegs.iter().enumerate() {
+                        for chunk in split_banner_chunks(idx as u8, total_banners, b_jpeg) {
+                            transport.send_packet(src_addr, &chunk);
+                        }
+                    }
                     for other in other_clients {
                         transport.send_packet(other, &sync);
                     }
                 }
+                lan.last_broadcast_banner_rev = banner_store.revision;
                 lan.status_text = format!(
                     "Hosting ({} players) at {}:{}",
                     lan.lobby_players.len(),
@@ -453,6 +466,28 @@ fn poll_lan_discovery_and_packets(
                 }
             }
 
+            NetPacket::BannerChunk {
+                banner_idx,
+                total_banners,
+                chunk_idx,
+                total_chunks,
+                data,
+            } if lan.role == LanRole::Client => {
+                let completed = lan
+                    .banner_reassemblers
+                    .entry(banner_idx)
+                    .or_default()
+                    .push_chunk(chunk_idx, total_chunks, data);
+                if let Some(jpeg_bytes) = completed {
+                    let _ = banner_store.apply_remote_lan_banner(
+                        &mut images,
+                        banner_idx as usize,
+                        total_banners as usize,
+                        &jpeg_bytes,
+                    );
+                }
+            }
+
             NetPacket::StartRace {
                 track,
                 total_laps,
@@ -505,6 +540,24 @@ fn poll_lan_discovery_and_packets(
             }
 
             _ => {}
+        }
+    }
+
+    // If Host reloads or downloads fresh network banners, push them to all connected clients
+    if lan.role == LanRole::Host && lan.last_broadcast_banner_rev != banner_store.revision {
+        lan.last_broadcast_banner_rev = banner_store.revision;
+        let addrs: Vec<SocketAddr> = lan.clients.keys().copied().collect();
+        if !addrs.is_empty() {
+            if let Some(ref transport) = lan.transport {
+                let total_banners = banner_store.lan_jpegs.len() as u8;
+                for (idx, b_jpeg) in banner_store.lan_jpegs.iter().enumerate() {
+                    for chunk in split_banner_chunks(idx as u8, total_banners, b_jpeg) {
+                        for &addr in &addrs {
+                            transport.send_packet(addr, &chunk);
+                        }
+                    }
+                }
+            }
         }
     }
 }

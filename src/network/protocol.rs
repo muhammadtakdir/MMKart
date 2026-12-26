@@ -71,6 +71,13 @@ pub enum NetPacket {
         player_id: u32,
         chunk_idx: u16,
     },
+    BannerChunk {
+        banner_idx: u8,
+        total_banners: u8,
+        chunk_idx: u16,
+        total_chunks: u16,
+        data: Vec<u8>,
+    },
     StartRace {
         track: TrackId,
         total_laps: u8,
@@ -133,6 +140,25 @@ pub fn split_face_chunks(player_id: u32, data: &[u8]) -> Vec<NetPacket> {
         .enumerate()
         .map(|(idx, slice)| NetPacket::FaceChunk {
             player_id,
+            chunk_idx: idx as u16,
+            total_chunks: total,
+            data: slice.to_vec(),
+        })
+        .collect()
+}
+
+pub fn split_banner_chunks(banner_idx: u8, total_banners: u8, data: &[u8]) -> Vec<NetPacket> {
+    if data.is_empty() {
+        return Vec::new();
+    }
+    let chunks: Vec<&[u8]> = data.chunks(FACE_CHUNK_SIZE).collect();
+    let total = chunks.len() as u16;
+    chunks
+        .into_iter()
+        .enumerate()
+        .map(|(idx, slice)| NetPacket::BannerChunk {
+            banner_idx,
+            total_banners,
             chunk_idx: idx as u16,
             total_chunks: total,
             data: slice.to_vec(),
@@ -216,5 +242,30 @@ mod tests {
             }
         }
         assert_eq!(finished.as_deref(), Some(fake_jpeg.as_slice()));
+    }
+
+    #[test]
+    fn banner_chunk_split_and_reassembly() {
+        let fake_banner: Vec<u8> = (0..2_500).map(|i| ((i * 7) % 253) as u8).collect();
+        let chunks = split_banner_chunks(1, 3, &fake_banner);
+        assert_eq!(chunks.len(), 3);
+
+        let mut reassembler = FaceReassembler::default();
+        let mut out = None;
+        for pkt in chunks {
+            if let NetPacket::BannerChunk {
+                banner_idx,
+                total_banners,
+                chunk_idx,
+                total_chunks,
+                data,
+            } = pkt
+            {
+                assert_eq!(banner_idx, 1);
+                assert_eq!(total_banners, 3);
+                out = reassembler.push_chunk(chunk_idx, total_chunks, data);
+            }
+        }
+        assert_eq!(out.as_deref(), Some(fake_banner.as_slice()));
     }
 }
