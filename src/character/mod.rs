@@ -12,6 +12,7 @@ use crate::character::preview::{
     cleanup_preview_stage, rotate_preview_turntable, sync_preview_kart, PreviewDirty,
     setup_preview_stage,
 };
+use crate::controls::ControlSettings;
 use crate::state::{AppState, CharacterId, RaceSettings};
 
 pub struct CharacterPlugin;
@@ -23,6 +24,7 @@ impl Plugin for CharacterPlugin {
             .add_systems(OnEnter(AppState::MainMenu), setup_preview_stage)
             .add_systems(OnEnter(AppState::CharacterSelect), setup_preview_stage)
             .add_systems(OnEnter(AppState::Customizer), setup_preview_stage)
+            .add_systems(OnEnter(AppState::ControlsSettings), setup_preview_stage)
             .add_systems(OnEnter(AppState::LanLobby), setup_preview_stage)
             .add_systems(OnEnter(AppState::Racing), cleanup_preview_stage)
             .add_systems(
@@ -69,6 +71,7 @@ fn handle_face_drag_and_drop(
     mut events: EventReader<FileDragAndDrop>,
     mut custom: ResMut<CustomHumanConfig>,
     mut settings: ResMut<RaceSettings>,
+    controls: Res<ControlSettings>,
     mut face_store: ResMut<FaceTextureStore>,
     mut images: ResMut<Assets<Image>>,
     state: Res<State<AppState>>,
@@ -94,7 +97,7 @@ fn handle_face_drag_and_drop(
                     Ok(()) => {
                         custom.face_image_path = Some(path_buf.to_string_lossy().to_string());
                         settings.selected_character = CharacterId::CustomHuman;
-                        crate::config::save_profile(&settings, &custom);
+                        crate::config::save_profile(&settings, &custom, &controls);
                     }
                     Err(err) => {
                         face_store.last_error = Some(err);

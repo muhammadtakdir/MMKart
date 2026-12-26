@@ -7,6 +7,7 @@ pub enum AppState {
     MainMenu,
     CharacterSelect,
     Customizer,
+    ControlsSettings,
     LanLobby,
     Racing,
     RaceFinished,
@@ -172,6 +173,15 @@ pub struct RaceEntryResult {
 pub struct RaceResults {
     pub entries: Vec<RaceEntryResult>,
     pub track: TrackId,
+}
+
+#[derive(Resource, Debug, Clone, Copy)]
+pub struct ControlsReturnState(pub AppState);
+
+impl Default for ControlsReturnState {
+    fn default() -> Self {
+        Self(AppState::MainMenu)
+    }
 }
 
 #[derive(Component)]

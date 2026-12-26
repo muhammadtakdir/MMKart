@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 use crate::character::custom::CustomHumanConfig;
+use crate::controls::ControlSettings;
 use crate::state::{CharacterId, RaceSettings, TrackId};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -12,6 +13,8 @@ pub struct SavedProfile {
     pub selected_track: TrackId,
     pub touch_controls: bool,
     pub custom_human: CustomHumanConfig,
+    #[serde(default)]
+    pub controls: ControlSettings,
 }
 
 impl Default for SavedProfile {
@@ -22,6 +25,7 @@ impl Default for SavedProfile {
             selected_track: TrackId::MeadowCircuit,
             touch_controls: cfg!(target_os = "android"),
             custom_human: CustomHumanConfig::default(),
+            controls: ControlSettings::default(),
         }
     }
 }
@@ -38,13 +42,18 @@ pub fn load_profile() -> SavedProfile {
     serde_json::from_str(&raw).unwrap_or_default()
 }
 
-pub fn save_profile(settings: &RaceSettings, custom: &CustomHumanConfig) {
+pub fn save_profile(
+    settings: &RaceSettings,
+    custom: &CustomHumanConfig,
+    controls: &ControlSettings,
+) {
     let profile = SavedProfile {
         player_name: settings.player_name.clone(),
         selected_character: settings.selected_character,
         selected_track: settings.selected_track,
         touch_controls: settings.touch_controls,
         custom_human: custom.clone(),
+        controls: controls.clone(),
     };
     if let Ok(json) = serde_json::to_string_pretty(&profile) {
         let _ = std::fs::write(profile_path(), json);

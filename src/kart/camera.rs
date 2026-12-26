@@ -1,14 +1,25 @@
 use bevy::prelude::*;
 
 use crate::character::models::DriverHead;
+use crate::controls::{ControlAction, ControlSettings};
 use crate::kart::{Kart, LocalPlayerKart, RaceCamera};
 use crate::state::{CameraMode, RaceSettings};
 
 pub fn toggle_camera_view_input(
     keys: Res<ButtonInput<KeyCode>>,
+    gamepads: Query<&Gamepad>,
+    controls: Res<ControlSettings>,
     mut settings: ResMut<RaceSettings>,
 ) {
-    if keys.just_pressed(KeyCode::KeyV) || keys.just_pressed(KeyCode::KeyC) {
+    let mut toggle = controls.is_key_just_pressed(&keys, ControlAction::ToggleCamera);
+    if controls.gamepad_enabled {
+        for pad in &gamepads {
+            if controls.is_pad_just_pressed(pad, ControlAction::ToggleCamera) {
+                toggle = true;
+            }
+        }
+    }
+    if toggle {
         settings.camera_mode = settings.camera_mode.toggle();
     }
 }
@@ -16,6 +27,8 @@ pub fn toggle_camera_view_input(
 pub fn update_race_camera(
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
+    gamepads: Query<&Gamepad>,
+    controls: Res<ControlSettings>,
     settings: Res<RaceSettings>,
     kart_query: Query<(&Kart, &Transform), With<LocalPlayerKart>>,
     mut cam_query: Query<(&mut Transform, &mut Projection), (With<RaceCamera>, Without<LocalPlayerKart>)>,
@@ -29,7 +42,14 @@ pub fn update_race_camera(
     };
 
     let dt = time.delta_secs().clamp(0.0, 0.05);
-    let look_back = keys.pressed(KeyCode::KeyB) || keys.pressed(KeyCode::Tab);
+    let mut look_back = controls.is_key_pressed(&keys, ControlAction::LookBehind);
+    if controls.gamepad_enabled {
+        for pad in &gamepads {
+            if controls.is_pad_pressed(pad, ControlAction::LookBehind) {
+                look_back = true;
+            }
+        }
+    }
 
     // Hide local driver head in First-Person Cockpit View to eliminate clipping; restore in Third-Person
     for (head, mut vis) in &mut heads {

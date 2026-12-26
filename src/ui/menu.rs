@@ -1,9 +1,12 @@
 use bevy::prelude::*;
 
 use crate::character::custom::CustomHumanConfig;
+use crate::character::face_texture::FaceTextureStore;
 use crate::config::save_profile;
+use crate::controls::ControlSettings;
 use crate::network::LanSession;
-use crate::state::{AppState, CharacterId, MenuEntity, RaceSettings, TrackId};
+use crate::state::{AppState, CharacterId, ControlsReturnState, MenuEntity, RaceSettings, TrackId};
+use crate::track::preview::TrackPreviewStore;
 use crate::ui::{
     spawn_compact_button, spawn_section_title, spawn_styled_button, ButtonTone, BG_CARD, BG_PANEL,
     BORDER_HAIRLINE, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
@@ -15,6 +18,7 @@ pub enum MainMenuBtn {
     CharacterSelect,
     Customizer,
     LanLobby,
+    Controls,
     ToggleTouch,
     ToggleCockpitDefault,
     Quit,
@@ -29,6 +33,9 @@ pub struct ViewToggleLabel;
 #[derive(Component)]
 pub enum CharSelectBtn {
     PickCharacter(CharacterId),
+    UploadFacePhoto,
+    OpenCustomizer,
+    OpenControls,
     PickTrack(TrackId),
     SetLaps(u8),
     StartRace,
@@ -37,6 +44,18 @@ pub enum CharSelectBtn {
 
 #[derive(Component)]
 pub struct CharSummaryText;
+
+#[derive(Component)]
+pub struct CharSelectFacePreview;
+
+#[derive(Component)]
+pub struct TrackPreviewImage;
+
+#[derive(Component)]
+pub struct TrackPreviewTitleText;
+
+#[derive(Component)]
+pub struct TrackPreviewStatsText;
 
 pub fn setup_main_menu(
     mut commands: Commands,
@@ -158,6 +177,12 @@ pub fn setup_main_menu(
                 spawn_section_title(panel, "Preferences");
                 spawn_styled_button(
                     panel,
+                    "Controls & Gamepad",
+                    ButtonTone::Secondary,
+                    MainMenuBtn::Controls,
+                );
+                spawn_styled_button(
+                    panel,
                     &format!("Camera: {}", settings.camera_mode.label()),
                     ButtonTone::Secondary,
                     MainMenuBtn::ToggleCockpitDefault,
@@ -197,6 +222,8 @@ pub fn handle_main_menu_actions(
     mut text_q: Query<&mut Text>,
     mut settings: ResMut<RaceSettings>,
     custom: Res<CustomHumanConfig>,
+    controls: Res<ControlSettings>,
+    mut return_state: ResMut<ControlsReturnState>,
     mut next_state: ResMut<NextState<AppState>>,
     mut exit: EventWriter<AppExit>,
 ) {
@@ -219,6 +246,10 @@ pub fn handle_main_menu_actions(
             MainMenuBtn::LanLobby => {
                 next_state.set(AppState::LanLobby);
             }
+            MainMenuBtn::Controls => {
+                return_state.0 = AppState::MainMenu;
+                next_state.set(AppState::ControlsSettings);
+            }
             MainMenuBtn::ToggleCockpitDefault => {
                 settings.camera_mode = settings.camera_mode.toggle();
                 for child in children.iter() {
@@ -229,7 +260,7 @@ pub fn handle_main_menu_actions(
             }
             MainMenuBtn::ToggleTouch => {
                 settings.touch_controls = !settings.touch_controls;
-                save_profile(&settings, &custom);
+                save_profile(&settings, &custom, &controls);
                 for child in children.iter() {
                     if let Ok(mut t) = text_q.get_mut(child) {
                         **t = if settings.touch_controls {
@@ -247,14 +278,19 @@ pub fn handle_main_menu_actions(
     }
 }
 
-pub fn setup_character_select(mut commands: Commands, settings: Res<RaceSettings>) {
+pub fn setup_character_select(
+    mut commands: Commands,
+    settings: Res<RaceSettings>,
+    face_store: Res<FaceTextureStore>,
+    track_previews: Res<TrackPreviewStore>,
+) {
     commands
         .spawn((
             MenuEntity,
             Node {
                 width: Val::Percent(100.0),
                 height: Val::Percent(100.0),
-                padding: UiRect::all(Val::Px(24.0)),
+                padding: UiRect::all(Val::Px(20.0)),
                 justify_content: JustifyContent::FlexStart,
                 align_items: AlignItems::Stretch,
                 ..default()
@@ -263,10 +299,10 @@ pub fn setup_character_select(mut commands: Commands, settings: Res<RaceSettings
         .with_children(|root| {
             root.spawn((
                 Node {
-                    width: Val::Px(440.0),
-                    padding: UiRect::all(Val::Px(24.0)),
+                    width: Val::Px(460.0),
+                    padding: UiRect::all(Val::Px(20.0)),
                     flex_direction: FlexDirection::Column,
-                    row_gap: Val::Px(10.0),
+                    row_gap: Val::Px(8.0),
                     border: UiRect::all(Val::Px(1.0)),
                     ..default()
                 },
@@ -278,36 +314,114 @@ pub fn setup_character_select(mut commands: Commands, settings: Res<RaceSettings
                 panel.spawn((
                     Text::new("Racer & Track"),
                     TextFont {
-                        font_size: 24.0,
+                        font_size: 22.0,
                         ..default()
                     },
                     TextColor(TEXT_PRIMARY),
                 ));
 
                 spawn_section_title(panel, "Select Character");
-                for &cid in CharacterId::all() {
-                    let tone = if settings.selected_character == cid {
-                        ButtonTone::Active
-                    } else {
-                        ButtonTone::Secondary
-                    };
-                    spawn_styled_button(
-                        panel,
-                        cid.label(),
-                        tone,
-                        CharSelectBtn::PickCharacter(cid),
-                    );
-                }
+                panel
+                    .spawn(Node {
+                        column_gap: Val::Px(6.0),
+                        row_gap: Val::Px(6.0),
+                        flex_direction: FlexDirection::Row,
+                        flex_wrap: FlexWrap::Wrap,
+                        ..default()
+                    })
+                    .with_children(|grid| {
+                        for &cid in CharacterId::all() {
+                            let tone = if settings.selected_character == cid {
+                                ButtonTone::Active
+                            } else {
+                                ButtonTone::Secondary
+                            };
+                            spawn_compact_button(
+                                grid,
+                                cid.label(),
+                                tone,
+                                CharSelectBtn::PickCharacter(cid),
+                            );
+                        }
+                    });
 
                 panel.spawn((
                     CharSummaryText,
-                    Text::new(settings.selected_character.tagline()),
+                    Text::new(format!(
+                        "{} - {}",
+                        settings.selected_character.tagline(),
+                        settings.selected_track.subtitle()
+                    )),
                     TextFont {
-                        font_size: 13.0,
+                        font_size: 12.0,
                         ..default()
                     },
                     TextColor(TEXT_SECONDARY),
                 ));
+
+                // Direct Face Photo Upload + Customizer card
+                panel
+                    .spawn((
+                        Node {
+                            padding: UiRect::all(Val::Px(10.0)),
+                            column_gap: Val::Px(10.0),
+                            flex_direction: FlexDirection::Row,
+                            align_items: AlignItems::Center,
+                            border: UiRect::all(Val::Px(1.0)),
+                            ..default()
+                        },
+                        BackgroundColor(BG_CARD),
+                        BorderColor(BORDER_HAIRLINE),
+                        BorderRadius::all(Val::Px(8.0)),
+                    ))
+                    .with_children(|card| {
+                        card.spawn((
+                            CharSelectFacePreview,
+                            ImageNode::new(face_store.local_texture.clone()),
+                            Node {
+                                width: Val::Px(48.0),
+                                height: Val::Px(48.0),
+                                ..default()
+                            },
+                            BorderRadius::all(Val::Px(6.0)),
+                        ));
+
+                        card.spawn(Node {
+                            flex_grow: 1.0,
+                            flex_direction: FlexDirection::Column,
+                            row_gap: Val::Px(4.0),
+                            ..default()
+                        })
+                        .with_children(|col| {
+                            col.spawn((
+                                Text::new("Custom Human Face Photo"),
+                                TextFont {
+                                    font_size: 12.0,
+                                    ..default()
+                                },
+                                TextColor(TEXT_PRIMARY),
+                            ));
+                            col.spawn(Node {
+                                column_gap: Val::Px(6.0),
+                                flex_direction: FlexDirection::Row,
+                                ..default()
+                            })
+                            .with_children(|btns| {
+                                spawn_compact_button(
+                                    btns,
+                                    "Upload Photo",
+                                    ButtonTone::Secondary,
+                                    CharSelectBtn::UploadFacePhoto,
+                                );
+                                spawn_compact_button(
+                                    btns,
+                                    "Customize",
+                                    ButtonTone::Secondary,
+                                    CharSelectBtn::OpenCustomizer,
+                                );
+                            });
+                        });
+                    });
 
                 spawn_section_title(panel, "Select Track");
                 panel
@@ -358,15 +472,91 @@ pub fn setup_character_select(mut commands: Commands, settings: Res<RaceSettings
                 panel.spawn((Node { flex_grow: 1.0, ..default() },));
 
                 spawn_styled_button(panel, "Start Race", ButtonTone::Primary, CharSelectBtn::StartRace);
-                spawn_styled_button(panel, "Back", ButtonTone::Secondary, CharSelectBtn::Back);
+                panel
+                    .spawn(Node {
+                        column_gap: Val::Px(8.0),
+                        flex_direction: FlexDirection::Row,
+                        ..default()
+                    })
+                    .with_children(|row| {
+                        spawn_compact_button(
+                            row,
+                            "Controls & Gamepad",
+                            ButtonTone::Secondary,
+                            CharSelectBtn::OpenControls,
+                        );
+                        spawn_compact_button(
+                            row,
+                            "Back",
+                            ButtonTone::Secondary,
+                            CharSelectBtn::Back,
+                        );
+                    });
             });
+
+            // Bottom-right Track Preview minimap card
+            if let Some(entry) = track_previews.entries.get(&settings.selected_track) {
+                root.spawn((
+                    Node {
+                        position_type: PositionType::Absolute,
+                        right: Val::Px(24.0),
+                        bottom: Val::Px(24.0),
+                        width: Val::Px(296.0),
+                        padding: UiRect::all(Val::Px(14.0)),
+                        flex_direction: FlexDirection::Column,
+                        row_gap: Val::Px(8.0),
+                        border: UiRect::all(Val::Px(1.0)),
+                        ..default()
+                    },
+                    BackgroundColor(BG_PANEL),
+                    BorderColor(BORDER_HAIRLINE),
+                    BorderRadius::all(Val::Px(12.0)),
+                ))
+                .with_children(|card| {
+                    card.spawn((
+                        TrackPreviewTitleText,
+                        Text::new(format!("Track Preview - {}", settings.selected_track.label())),
+                        TextFont {
+                            font_size: 13.0,
+                            ..default()
+                        },
+                        TextColor(TEXT_PRIMARY),
+                    ));
+                    card.spawn((
+                        TrackPreviewImage,
+                        ImageNode::new(entry.texture.clone()),
+                        Node {
+                            width: Val::Px(264.0),
+                            height: Val::Px(160.0),
+                            ..default()
+                        },
+                        BorderRadius::all(Val::Px(8.0)),
+                    ));
+                    card.spawn((
+                        TrackPreviewStatsText,
+                        Text::new(format!(
+                            "Length: {:.0} m  |  Peak Elev: {:.1} m  |  Boosts: 4",
+                            entry.length_m, entry.max_elevation_m
+                        )),
+                        TextFont {
+                            font_size: 11.5,
+                            ..default()
+                        },
+                        TextColor(TEXT_MUTED),
+                    ));
+                });
+            }
         });
 }
 
 pub fn handle_character_select_actions(
     mut interaction_q: Query<(&Interaction, &CharSelectBtn), (Changed<Interaction>, With<Button>)>,
     mut settings: ResMut<RaceSettings>,
-    custom: Res<CustomHumanConfig>,
+    mut custom: ResMut<CustomHumanConfig>,
+    controls: Res<ControlSettings>,
+    mut face_store: ResMut<FaceTextureStore>,
+    mut images: ResMut<Assets<Image>>,
+    mut return_state: ResMut<ControlsReturnState>,
     mut next_state: ResMut<NextState<AppState>>,
 ) {
     for (interaction, btn) in &mut interaction_q {
@@ -376,11 +566,49 @@ pub fn handle_character_select_actions(
         match btn {
             CharSelectBtn::PickCharacter(cid) => {
                 settings.selected_character = *cid;
-                save_profile(&settings, &custom);
+                save_profile(&settings, &custom, &controls);
+            }
+            CharSelectBtn::UploadFacePhoto => {
+                #[cfg(not(target_os = "android"))]
+                {
+                    if let Some(path) = rfd::FileDialog::new()
+                        .add_filter("Images", &["png", "jpg", "jpeg", "webp"])
+                        .pick_file()
+                    {
+                        if let Ok(bytes) = std::fs::read(&path) {
+                            match face_store.apply_photo_bytes(
+                                &mut images,
+                                bytes,
+                                custom.face_zoom,
+                                custom.face_offset_y,
+                                custom.cartoonize_face,
+                                custom.skin_tone,
+                            ) {
+                                Ok(()) => {
+                                    custom.face_image_path =
+                                        Some(path.to_string_lossy().to_string());
+                                    settings.selected_character = CharacterId::CustomHuman;
+                                    save_profile(&settings, &custom, &controls);
+                                }
+                                Err(err) => {
+                                    face_store.last_error = Some(err);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            CharSelectBtn::OpenCustomizer => {
+                settings.selected_character = CharacterId::CustomHuman;
+                next_state.set(AppState::Customizer);
+            }
+            CharSelectBtn::OpenControls => {
+                return_state.0 = AppState::CharacterSelect;
+                next_state.set(AppState::ControlsSettings);
             }
             CharSelectBtn::PickTrack(tid) => {
                 settings.selected_track = *tid;
-                save_profile(&settings, &custom);
+                save_profile(&settings, &custom, &controls);
             }
             CharSelectBtn::SetLaps(laps) => {
                 settings.total_laps = *laps;
@@ -398,9 +626,34 @@ pub fn handle_character_select_actions(
 
 pub fn update_character_select_labels(
     settings: Res<RaceSettings>,
+    face_store: Res<FaceTextureStore>,
+    track_previews: Res<TrackPreviewStore>,
     mut btn_q: Query<(&CharSelectBtn, &mut ButtonTone, &mut BackgroundColor), With<Button>>,
     mut summary_q: Query<&mut Text, With<CharSummaryText>>,
+    mut tp_title_q: Query<
+        &mut Text,
+        (With<TrackPreviewTitleText>, Without<CharSummaryText>),
+    >,
+    mut tp_stats_q: Query<
+        &mut Text,
+        (
+            With<TrackPreviewStatsText>,
+            Without<CharSummaryText>,
+            Without<TrackPreviewTitleText>,
+        ),
+    >,
+    mut face_q: Query<&mut ImageNode, With<CharSelectFacePreview>>,
+    mut tp_img_q: Query<
+        &mut ImageNode,
+        (With<TrackPreviewImage>, Without<CharSelectFacePreview>),
+    >,
 ) {
+    if face_store.is_changed() {
+        for mut img in &mut face_q {
+            img.image = face_store.local_texture.clone();
+        }
+    }
+
     if !settings.is_changed() {
         return;
     }
@@ -425,9 +678,24 @@ pub fn update_character_select_labels(
 
     if let Ok(mut text) = summary_q.single_mut() {
         **text = format!(
-            "{} — {}",
+            "{} - {}",
             settings.selected_character.tagline(),
             settings.selected_track.subtitle()
         );
+    }
+
+    if let Some(entry) = track_previews.entries.get(&settings.selected_track) {
+        for mut img in &mut tp_img_q {
+            img.image = entry.texture.clone();
+        }
+        if let Ok(mut t) = tp_title_q.single_mut() {
+            **t = format!("Track Preview - {}", settings.selected_track.label());
+        }
+        if let Ok(mut t) = tp_stats_q.single_mut() {
+            **t = format!(
+                "Length: {:.0} m  |  Peak Elev: {:.1} m  |  Boosts: 4",
+                entry.length_m, entry.max_elevation_m
+            );
+        }
     }
 }

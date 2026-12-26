@@ -1,5 +1,6 @@
 pub mod character;
 pub mod config;
+pub mod controls;
 pub mod kart;
 pub mod network;
 pub mod state;
@@ -14,7 +15,7 @@ use crate::character::CharacterPlugin;
 use crate::config::load_profile;
 use crate::kart::KartPlugin;
 use crate::network::NetworkPlugin;
-use crate::state::{AppState, RaceResults, RaceSettings};
+use crate::state::{AppState, ControlsReturnState, RaceResults, RaceSettings};
 use crate::track::TrackPlugin;
 use crate::ui::UiPlugin;
 
@@ -45,6 +46,8 @@ pub fn run_app() {
         .insert_resource(ClearColor(Color::srgb(0.45, 0.68, 0.88)))
         .insert_resource(settings)
         .insert_resource(profile.custom_human)
+        .insert_resource(profile.controls)
+        .init_resource::<ControlsReturnState>()
         .init_resource::<RaceResults>()
         .add_plugins(
             DefaultPlugins

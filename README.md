@@ -65,17 +65,19 @@ cargo run --release
 ### Android
 See [android/README.md](android/README.md) and [android/build_android.ps1](android/build_android.ps1).
 
-## Controls
+## Controls & Gamepad
 
-| Action | Desktop Key | Touch / Mobile |
-| :--- | :--- | :--- |
-| Accelerate / Brake | `W` / `S` or `Up` / `Down` | `GAS` / `BRAKE` |
-| Steer Left / Right | `A` / `D` or `Left` / `Right` | `LEFT` / `RIGHT` |
-| Drift (hold in turn, release for Mini-Turbo) | `Shift` or `Space` | `DRIFT` |
-| Use Item | `E` or `F` | `ITEM` |
-| Toggle First-Person Cockpit / Chase View | `V` or `C` | `View [V]` button |
-| Look Behind | `B` or `Tab` | — |
-| Return to Menu | `Esc` | `Menu` button |
+MMKart supports **Keyboard**, **Xbox/PlayStation/Generic Gamepads**, and **Touch Controls**. Open **Controls & Gamepad** from the Main Menu or **Racer & Track** screen to switch presets (`Standard RT/LT` or `Classic A/B`), adjust stick deadzone/sensitivity/invert, or rebind any key or controller button.
+
+| Action | Desktop Key | Gamepad (Standard) | Touch / Mobile |
+| :--- | :--- | :--- | :--- |
+| Accelerate / Brake | `W` / `S` or `Up` / `Down` | `RT` / `LT` (or `A` / `B` in Classic) | `GAS` / `BRAKE` |
+| Steer Left / Right | `A` / `D` or `Left` / `Right` | `Left Stick` / `D-Pad` | `LEFT` / `RIGHT` |
+| Drift (hold in turn, release for Mini-Turbo) | `Shift` or `Space` | `RB` / `R1` | `DRIFT` |
+| Use Item | `E` or `F` | `X` / `Square` | `ITEM` |
+| Toggle First-Person Cockpit / Chase View | `V` or `C` | `Y` / `Triangle` | `View [V]` button |
+| Look Behind | `B` or `Tab` | `L3` | — |
+| Return to Menu | `Esc` | — | `Menu` button |
 
 ## Importing Official Open-Source SuperTuxKart Characters
 

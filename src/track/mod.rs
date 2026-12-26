@@ -1,5 +1,6 @@
 pub mod banners;
 pub mod mesh;
+pub mod preview;
 pub mod spline;
 
 use bevy::prelude::*;
@@ -10,6 +11,7 @@ use crate::track::banners::{
     sync_billboard_materials, SponsorBannerStore,
 };
 use crate::track::mesh::spawn_track_environment;
+use crate::track::preview::init_track_previews;
 use crate::track::spline::TrackSpline;
 
 #[derive(Resource, Debug, Clone)]
@@ -26,7 +28,7 @@ impl Plugin for TrackPlugin {
             id: TrackId::MeadowCircuit,
             spline: TrackSpline::for_track(TrackId::MeadowCircuit),
         })
-        .add_systems(Startup, init_sponsor_banners)
+        .add_systems(Startup, (init_sponsor_banners, init_track_previews))
         .add_systems(Update, poll_network_banners_and_rotate)
         .add_systems(
             Update,

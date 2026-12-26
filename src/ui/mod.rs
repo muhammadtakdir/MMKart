@@ -1,3 +1,4 @@
+pub mod controls;
 pub mod customizer;
 pub mod hud;
 pub mod lobby;
@@ -6,6 +7,10 @@ pub mod menu;
 use bevy::prelude::*;
 
 use crate::state::{AppState, MenuEntity};
+use crate::ui::controls::{
+    capture_control_rebind, handle_controls_actions, setup_controls_settings, update_controls_ui,
+    RebindState,
+};
 use crate::ui::customizer::{
     handle_customizer_actions, setup_customizer, update_customizer_labels,
 };
@@ -45,12 +50,15 @@ pub struct UiPlugin;
 
 impl Plugin for UiPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(OnEnter(AppState::MainMenu), setup_main_menu)
+        app.init_resource::<RebindState>()
+            .add_systems(OnEnter(AppState::MainMenu), setup_main_menu)
             .add_systems(OnExit(AppState::MainMenu), cleanup_menu_entities)
             .add_systems(OnEnter(AppState::CharacterSelect), setup_character_select)
             .add_systems(OnExit(AppState::CharacterSelect), cleanup_menu_entities)
             .add_systems(OnEnter(AppState::Customizer), setup_customizer)
             .add_systems(OnExit(AppState::Customizer), cleanup_menu_entities)
+            .add_systems(OnEnter(AppState::ControlsSettings), setup_controls_settings)
+            .add_systems(OnExit(AppState::ControlsSettings), cleanup_menu_entities)
             .add_systems(OnEnter(AppState::LanLobby), setup_lobby)
             .add_systems(OnExit(AppState::LanLobby), cleanup_menu_entities)
             .add_systems(OnEnter(AppState::Racing), setup_hud)
@@ -74,6 +82,15 @@ impl Plugin for UiPlugin {
                 Update,
                 (handle_customizer_actions, update_customizer_labels)
                     .run_if(in_state(AppState::Customizer)),
+            )
+            .add_systems(
+                Update,
+                (
+                    handle_controls_actions,
+                    capture_control_rebind,
+                    update_controls_ui,
+                )
+                    .run_if(in_state(AppState::ControlsSettings)),
             )
             .add_systems(
                 Update,
@@ -228,6 +245,7 @@ mod tests {
         let mut schedule = Schedule::default();
         schedule.add_systems((
             update_customizer_labels,
+            update_controls_ui,
             refresh_lobby_dynamic_lists,
             update_hud,
             update_character_select_labels,

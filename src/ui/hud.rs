@@ -576,7 +576,7 @@ pub fn setup_finish_overlay(mut commands: Commands, results: Res<RaceResults>) {
             ))
             .with_children(|card| {
                 card.spawn((
-                    Text::new(format!("Finish — {}", results.track.label())),
+                    Text::new(format!("Finish - {}", results.track.label())),
                     TextFont {
                         font_size: 26.0,
                         ..default()

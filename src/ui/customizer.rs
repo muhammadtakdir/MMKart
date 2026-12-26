@@ -6,6 +6,7 @@ use crate::character::custom::{
 };
 use crate::character::face_texture::FaceTextureStore;
 use crate::config::save_profile;
+use crate::controls::ControlSettings;
 use crate::state::{AppState, CharacterId, MenuEntity, RaceSettings};
 use crate::ui::{
     spawn_compact_button, spawn_section_title, spawn_styled_button, ButtonTone, BG_CARD, BG_PANEL,
@@ -250,6 +251,7 @@ pub fn handle_customizer_actions(
     interaction_q: Query<(&Interaction, &CustomizerBtn), (Changed<Interaction>, With<Button>)>,
     mut custom: ResMut<CustomHumanConfig>,
     mut settings: ResMut<RaceSettings>,
+    controls: Res<ControlSettings>,
     mut face_store: ResMut<FaceTextureStore>,
     mut images: ResMut<Assets<Image>>,
     mut next_state: ResMut<NextState<AppState>>,
@@ -344,11 +346,11 @@ pub fn handle_customizer_actions(
             CustomizerBtn::SaveAndRace => {
                 settings.selected_character = CharacterId::CustomHuman;
                 settings.is_lan_race = false;
-                save_profile(&settings, &custom);
+                save_profile(&settings, &custom, &controls);
                 next_state.set(AppState::Racing);
             }
             CustomizerBtn::Back => {
-                save_profile(&settings, &custom);
+                save_profile(&settings, &custom, &controls);
                 next_state.set(AppState::MainMenu);
             }
         }
@@ -364,7 +366,7 @@ pub fn handle_customizer_actions(
         );
     }
     if custom.is_changed() {
-        save_profile(&settings, &custom);
+        save_profile(&settings, &custom, &controls);
     }
 }
 

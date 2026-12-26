@@ -95,7 +95,11 @@ pub fn sync_preview_kart(
 ) {
     let in_preview_state = matches!(
         state.get(),
-        AppState::MainMenu | AppState::CharacterSelect | AppState::Customizer | AppState::LanLobby
+        AppState::MainMenu
+            | AppState::CharacterSelect
+            | AppState::Customizer
+            | AppState::ControlsSettings
+            | AppState::LanLobby
     );
     if !in_preview_state {
         return;

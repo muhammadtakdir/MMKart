@@ -1,6 +1,7 @@
 use bevy::prelude::*;
 
 use crate::character::models::{KartWheel, ShieldBubble, SteeringWheel};
+use crate::controls::{ControlAction, ControlSettings};
 use crate::kart::{Kart, KartInput, LocalPlayerKart, RaceClock, RemotePlayerKart, TouchInputState};
 use crate::state::{AppState, RaceEntryResult, RaceResults, RaceSettings};
 use crate::track::mesh::BoostPad;
@@ -12,6 +13,8 @@ pub const BOOST_TOP_SPEED: f32 = 46.5;
 
 pub fn collect_local_input(
     keys: Res<ButtonInput<KeyCode>>,
+    gamepads: Query<&Gamepad>,
+    controls: Res<ControlSettings>,
     touch: Res<TouchInputState>,
     race_clock: Res<RaceClock>,
     mut query: Query<&mut KartInput, With<LocalPlayerKart>>,
@@ -26,29 +29,57 @@ pub fn collect_local_input(
     }
 
     let mut throttle = 0.0f32;
-    if keys.pressed(KeyCode::KeyW) || keys.pressed(KeyCode::ArrowUp) || touch.gas {
+    if controls.is_key_pressed(&keys, ControlAction::Accelerate) || touch.gas {
         throttle += 1.0;
     }
-    if keys.pressed(KeyCode::KeyS) || keys.pressed(KeyCode::ArrowDown) || touch.brake {
+    if controls.is_key_pressed(&keys, ControlAction::Brake) || touch.brake {
         throttle -= 1.0;
     }
 
     let mut steer = 0.0f32;
-    if keys.pressed(KeyCode::KeyA) || keys.pressed(KeyCode::ArrowLeft) || touch.left {
+    if controls.is_key_pressed(&keys, ControlAction::SteerLeft) || touch.left {
         steer += 1.0;
     }
-    if keys.pressed(KeyCode::KeyD) || keys.pressed(KeyCode::ArrowRight) || touch.right {
+    if controls.is_key_pressed(&keys, ControlAction::SteerRight) || touch.right {
         steer -= 1.0;
     }
 
-    let drift = keys.pressed(KeyCode::ShiftLeft)
-        || keys.pressed(KeyCode::ShiftRight)
-        || keys.pressed(KeyCode::Space)
-        || touch.drift;
+    let mut drift = controls.is_key_pressed(&keys, ControlAction::Drift) || touch.drift;
+    let mut use_item = controls.is_key_just_pressed(&keys, ControlAction::UseItem) || touch.use_item_pressed;
 
-    let use_item = keys.just_pressed(KeyCode::KeyE)
-        || keys.just_pressed(KeyCode::KeyF)
-        || touch.use_item_pressed;
+    if controls.gamepad_enabled {
+        for pad in &gamepads {
+            if let Some(gas_btn) = controls.pad_for(ControlAction::Accelerate) {
+                throttle += controls.pad_axis_value(pad, gas_btn);
+            }
+            if let Some(brk_btn) = controls.pad_for(ControlAction::Brake) {
+                throttle -= controls.pad_axis_value(pad, brk_btn);
+            }
+
+            if let Some(raw_x) = pad.get(GamepadAxis::LeftStickX) {
+                let stick_steer = controls.apply_stick_axis(raw_x);
+                if stick_steer.abs() > 0.001 {
+                    steer += stick_steer;
+                }
+            }
+            if controls.use_dpad_steer {
+                let dpad_sign = if controls.invert_steer { -1.0 } else { 1.0 };
+                if pad.pressed(GamepadButton::DPadLeft) {
+                    steer += 1.0 * dpad_sign;
+                }
+                if pad.pressed(GamepadButton::DPadRight) {
+                    steer -= 1.0 * dpad_sign;
+                }
+            }
+
+            if controls.is_pad_pressed(pad, ControlAction::Drift) {
+                drift = true;
+            }
+            if controls.is_pad_just_pressed(pad, ControlAction::UseItem) {
+                use_item = true;
+            }
+        }
+    }
 
     input.throttle = throttle.clamp(-1.0, 1.0);
     input.steer = steer.clamp(-1.0, 1.0);
