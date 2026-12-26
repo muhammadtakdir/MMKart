@@ -1,0 +1,439 @@
+use std::net::SocketAddr;
+
+use bevy::input::keyboard::{Key, KeyboardInput};
+use bevy::input::ButtonState;
+use bevy::prelude::*;
+
+use crate::character::custom::CustomHumanConfig;
+use crate::character::face_texture::FaceTextureStore;
+use crate::network::protocol::GAME_PORT;
+use crate::network::{build_local_net_profile, LanRole, LanSession};
+use crate::state::{AppState, MenuEntity, RaceSettings};
+use crate::ui::{
+    spawn_compact_button, spawn_section_title, spawn_styled_button, ButtonTone, BG_CARD,
+    BG_CONTROL, BG_PANEL, BORDER_HAIRLINE, SEMANTIC_GREEN, TEXT_MUTED, TEXT_PRIMARY,
+    TEXT_SECONDARY,
+};
+
+#[derive(Component)]
+pub enum LobbyBtn {
+    HostRoom,
+    LeaveRoom,
+    StartLanRace,
+    CycleTrack,
+    ToggleEditIp,
+    JoinManualIp,
+    JoinDiscovered(SocketAddr),
+    Back,
+}
+
+#[derive(Component)]
+pub struct LobbyStatusText;
+
+#[derive(Component)]
+pub struct LobbyIpText;
+
+#[derive(Component)]
+pub struct LobbyTrackBtnText;
+
+#[derive(Component)]
+pub struct DiscoveredRoomsContainer;
+
+#[derive(Component)]
+pub struct PlayersRosterContainer;
+
+pub fn setup_lobby(mut commands: Commands, settings: Res<RaceSettings>, lan: Res<LanSession>) {
+    commands
+        .spawn((
+            MenuEntity,
+            Node {
+                width: Val::Percent(100.0),
+                height: Val::Percent(100.0),
+                padding: UiRect::all(Val::Px(24.0)),
+                justify_content: JustifyContent::FlexStart,
+                align_items: AlignItems::Stretch,
+                ..default()
+            },
+        ))
+        .with_children(|root| {
+            root.spawn((
+                Node {
+                    width: Val::Px(500.0),
+                    padding: UiRect::all(Val::Px(20.0)),
+                    flex_direction: FlexDirection::Column,
+                    row_gap: Val::Px(10.0),
+                    border: UiRect::all(Val::Px(1.0)),
+                    ..default()
+                },
+                BackgroundColor(BG_PANEL),
+                BorderColor(BORDER_HAIRLINE),
+                BorderRadius::all(Val::Px(12.0)),
+            ))
+            .with_children(|panel| {
+                panel.spawn((
+                    Text::new("LAN Multiplayer"),
+                    TextFont {
+                        font_size: 24.0,
+                        ..default()
+                    },
+                    TextColor(TEXT_PRIMARY),
+                ));
+
+                panel.spawn((
+                    LobbyStatusText,
+                    Text::new(lan.status_text.clone()),
+                    TextFont {
+                        font_size: 13.0,
+                        ..default()
+                    },
+                    TextColor(SEMANTIC_GREEN),
+                ));
+
+                panel
+                    .spawn(Node {
+                        column_gap: Val::Px(8.0),
+                        flex_direction: FlexDirection::Row,
+                        flex_wrap: FlexWrap::Wrap,
+                        row_gap: Val::Px(8.0),
+                        ..default()
+                    })
+                    .with_children(|row| {
+                        spawn_compact_button(
+                            row,
+                            "Host LAN Room",
+                            ButtonTone::Primary,
+                            LobbyBtn::HostRoom,
+                        );
+                        spawn_compact_button(
+                            row,
+                            "Leave",
+                            ButtonTone::Secondary,
+                            LobbyBtn::LeaveRoom,
+                        );
+                        spawn_compact_button(
+                            row,
+                            &format!("Track: {}", settings.selected_track.label()),
+                            ButtonTone::Secondary,
+                            LobbyBtn::CycleTrack,
+                        );
+                    });
+
+                spawn_section_title(panel, "Discovered LAN Rooms");
+                panel.spawn((
+                    DiscoveredRoomsContainer,
+                    Node {
+                        padding: UiRect::all(Val::Px(10.0)),
+                        min_height: Val::Px(64.0),
+                        flex_direction: FlexDirection::Column,
+                        row_gap: Val::Px(6.0),
+                        border: UiRect::all(Val::Px(1.0)),
+                        ..default()
+                    },
+                    BackgroundColor(BG_CARD),
+                    BorderColor(BORDER_HAIRLINE),
+                    BorderRadius::all(Val::Px(8.0)),
+                ));
+
+                spawn_section_title(panel, "Direct Connect (IP or IP:Port)");
+                panel
+                    .spawn(Node {
+                        column_gap: Val::Px(8.0),
+                        flex_direction: FlexDirection::Row,
+                        align_items: AlignItems::Center,
+                        ..default()
+                    })
+                    .with_children(|row| {
+                        row.spawn((
+                            Button,
+                            ButtonTone::Secondary,
+                            LobbyBtn::ToggleEditIp,
+                            Node {
+                                flex_grow: 1.0,
+                                min_height: Val::Px(36.0),
+                                padding: UiRect::axes(Val::Px(12.0), Val::Px(6.0)),
+                                align_items: AlignItems::Center,
+                                border: UiRect::all(Val::Px(1.0)),
+                                ..default()
+                            },
+                            BackgroundColor(BG_CONTROL),
+                            BorderColor(BORDER_HAIRLINE),
+                            BorderRadius::all(Val::Px(8.0)),
+                        ))
+                        .with_children(|b| {
+                            b.spawn((
+                                LobbyIpText,
+                                Text::new(lan.manual_ip_input.clone()),
+                                TextFont {
+                                    font_size: 14.0,
+                                    ..default()
+                                },
+                                TextColor(TEXT_PRIMARY),
+                            ));
+                        });
+
+                        spawn_compact_button(
+                            row,
+                            "Join IP",
+                            ButtonTone::Primary,
+                            LobbyBtn::JoinManualIp,
+                        );
+                    });
+
+                spawn_section_title(panel, "Players in Room");
+                panel.spawn((
+                    PlayersRosterContainer,
+                    Node {
+                        padding: UiRect::all(Val::Px(10.0)),
+                        min_height: Val::Px(90.0),
+                        flex_direction: FlexDirection::Column,
+                        row_gap: Val::Px(6.0),
+                        border: UiRect::all(Val::Px(1.0)),
+                        ..default()
+                    },
+                    BackgroundColor(BG_CARD),
+                    BorderColor(BORDER_HAIRLINE),
+                    BorderRadius::all(Val::Px(8.0)),
+                ));
+
+                panel.spawn((Node { flex_grow: 1.0, ..default() },));
+
+                spawn_styled_button(
+                    panel,
+                    "Start LAN Race (Host)",
+                    ButtonTone::Primary,
+                    LobbyBtn::StartLanRace,
+                );
+                spawn_styled_button(panel, "Back", ButtonTone::Secondary, LobbyBtn::Back);
+            });
+        });
+}
+
+pub fn handle_lobby_actions(
+    interaction_q: Query<(&Interaction, &LobbyBtn), (Changed<Interaction>, With<Button>)>,
+    mut lan: ResMut<LanSession>,
+    mut settings: ResMut<RaceSettings>,
+    custom: Res<CustomHumanConfig>,
+    face_store: Res<FaceTextureStore>,
+    mut next_state: ResMut<NextState<AppState>>,
+) {
+    for (interaction, btn) in &interaction_q {
+        if *interaction != Interaction::Pressed {
+            continue;
+        }
+        match btn {
+            LobbyBtn::HostRoom => {
+                lan.ip_editing = false;
+                let profile = build_local_net_profile(1, &settings, &custom, &face_store);
+                lan.host_room(profile, face_store.local_lan_jpeg.as_deref());
+            }
+            LobbyBtn::LeaveRoom => {
+                lan.ip_editing = false;
+                lan.leave_room();
+                lan.ensure_browser_socket();
+            }
+            LobbyBtn::CycleTrack => {
+                if lan.role != LanRole::Client {
+                    settings.selected_track = settings.selected_track.next();
+                }
+            }
+            LobbyBtn::ToggleEditIp => {
+                lan.ip_editing = !lan.ip_editing;
+            }
+            LobbyBtn::JoinManualIp => {
+                lan.ip_editing = false;
+                let trimmed = lan.manual_ip_input.trim();
+                let addr_res: Result<SocketAddr, _> = if trimmed.contains(':') {
+                    trimmed.parse()
+                } else {
+                    format!("{trimmed}:{GAME_PORT}").parse()
+                };
+                match addr_res {
+                    Ok(addr) => {
+                        let profile =
+                            build_local_net_profile(0, &settings, &custom, &face_store);
+                        lan.join_room(addr, profile, face_store.local_lan_jpeg.as_deref());
+                    }
+                    Err(_) => {
+                        lan.status_text = "Invalid IPv4 address format".to_string();
+                    }
+                }
+            }
+            LobbyBtn::JoinDiscovered(addr) => {
+                lan.ip_editing = false;
+                let profile = build_local_net_profile(0, &settings, &custom, &face_store);
+                lan.join_room(*addr, profile, face_store.local_lan_jpeg.as_deref());
+            }
+            LobbyBtn::StartLanRace => {
+                if lan.start_lan_race(settings.selected_track, settings.total_laps) {
+                    settings.is_lan_race = true;
+                    next_state.set(AppState::Racing);
+                } else {
+                    lan.status_text = "Host a room first before starting a LAN race".to_string();
+                }
+            }
+            LobbyBtn::Back => {
+                lan.leave_room();
+                next_state.set(AppState::MainMenu);
+            }
+        }
+    }
+}
+
+pub fn handle_lobby_ip_typing(
+    mut key_events: EventReader<KeyboardInput>,
+    mut lan: ResMut<LanSession>,
+) {
+    if !lan.ip_editing {
+        return;
+    }
+    for ev in key_events.read() {
+        if ev.state != ButtonState::Pressed {
+            continue;
+        }
+        match &ev.logical_key {
+            Key::Backspace => {
+                lan.manual_ip_input.pop();
+            }
+            Key::Enter => {
+                lan.ip_editing = false;
+            }
+            Key::Character(s) => {
+                for ch in s.chars() {
+                    if ch.is_ascii_digit() || ch == '.' || ch == ':' {
+                        if lan.manual_ip_input.len() < 24 {
+                            lan.manual_ip_input.push(ch);
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+pub fn refresh_lobby_dynamic_lists(
+    mut commands: Commands,
+    lan: Res<LanSession>,
+    settings: Res<RaceSettings>,
+    mut status_q: Query<&mut Text, With<LobbyStatusText>>,
+    mut ip_q: Query<&mut Text, (With<LobbyIpText>, Without<LobbyStatusText>)>,
+    btn_q: Query<(&LobbyBtn, &Children), With<Button>>,
+    mut any_text: Query<
+        &mut Text,
+        (Without<LobbyStatusText>, Without<LobbyIpText>),
+    >,
+    rooms_container: Query<Entity, With<DiscoveredRoomsContainer>>,
+    roster_container: Query<Entity, With<PlayersRosterContainer>>,
+    children_q: Query<&Children>,
+) {
+    if let Ok(mut t) = status_q.single_mut() {
+        **t = lan.status_text.clone();
+    }
+    if let Ok(mut t) = ip_q.single_mut() {
+        **t = if lan.ip_editing {
+            format!("{}|", lan.manual_ip_input)
+        } else {
+            lan.manual_ip_input.clone()
+        };
+    }
+
+    if settings.is_changed() {
+        for (btn, children) in &btn_q {
+            if matches!(btn, LobbyBtn::CycleTrack) {
+                for child in children.iter() {
+                    if let Ok(mut t) = any_text.get_mut(child) {
+                        **t = format!("Track: {}", settings.selected_track.label());
+                    }
+                }
+            }
+        }
+    }
+
+    if !lan.is_changed() {
+        return;
+    }
+
+    // Rebuild discovered rooms list
+    if let Ok(container) = rooms_container.single() {
+        if let Ok(kids) = children_q.get(container) {
+            for k in kids.iter() {
+                commands.entity(k).despawn();
+            }
+        }
+        commands.entity(container).with_children(|parent| {
+            if lan.discovered_rooms.is_empty() {
+                parent.spawn((
+                    Text::new("Scanning local network on UDP 37421..."),
+                    TextFont {
+                        font_size: 13.0,
+                        ..default()
+                    },
+                    TextColor(TEXT_MUTED),
+                ));
+            } else {
+                for room in &lan.discovered_rooms {
+                    let label = format!(
+                        "{}  |  {}  ({}/{})",
+                        room.beacon.room_name,
+                        room.beacon.track.label(),
+                        room.beacon.player_count,
+                        room.beacon.max_players
+                    );
+                    spawn_styled_button(
+                        parent,
+                        &label,
+                        ButtonTone::Secondary,
+                        LobbyBtn::JoinDiscovered(room.addr),
+                    );
+                }
+            }
+        });
+    }
+
+    // Rebuild player roster
+    if let Ok(container) = roster_container.single() {
+        if let Ok(kids) = children_q.get(container) {
+            for k in kids.iter() {
+                commands.entity(k).despawn();
+            }
+        }
+        commands.entity(container).with_children(|parent| {
+            if lan.lobby_players.is_empty() {
+                parent.spawn((
+                    Text::new("No players connected yet"),
+                    TextFont {
+                        font_size: 13.0,
+                        ..default()
+                    },
+                    TextColor(TEXT_MUTED),
+                ));
+            } else {
+                for p in &lan.lobby_players {
+                    let face_tag = if p.has_face_photo {
+                        if lan.face_synced_ids.contains(&p.player_id) {
+                            " | Face ready"
+                        } else {
+                            " | Syncing face..."
+                        }
+                    } else {
+                        ""
+                    };
+                    parent.spawn((
+                        Text::new(format!(
+                            "#{}  {}  ({}){}",
+                            p.player_id,
+                            p.name,
+                            p.character.label(),
+                            face_tag
+                        )),
+                        TextFont {
+                            font_size: 13.0,
+                            ..default()
+                        },
+                        TextColor(TEXT_SECONDARY),
+                    ));
+                }
+            }
+        });
+    }
+}

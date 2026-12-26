@@ -1,0 +1,68 @@
+# MMKart
+
+**MMKart** is a cross-platform 3D arcade kart racing game built from scratch in **Rust + Bevy** (`0.16`), inspired by **SuperTuxKart**, with first-person cockpit driving, a custom cartoon human editor with uploadable face photos, optional open-source SuperTuxKart character asset import, and UDP LAN multiplayer.
+
+## Features
+
+- **Cross-Platform**: Targets **Windows, Linux (Ubuntu), macOS, and Android** from one Rust codebase.
+- **Dual Camera Modes (Toggle live with `V` / `C` or HUD button)**:
+  - **Chase View (Third-Person)**: Smooth spring-damped camera with dynamic boost FOV and rear-view mirror (`B` / `Tab`).
+  - **Cockpit View (First-Person)**: Driver eye-level camera inside the kart showing the turning steering wheel, driver hands, dashboard LEDs, and kart nose ahead (local driver head is automatically hidden to prevent clipping).
+- **Characters**:
+  - Built-in Apache-2.0 procedural 3D **Tux, Wilber, Gnu, Konqi**.
+  - Optional **STK Open-Source Importer** (`tools/import_stk_assets.py`) to convert `.spm` or `.blend` character models from `stk-assets` / `stk-media` into `assets/characters/<slug>/model.glb` with CC-BY-SA attribution.
+  - **Custom Cartoon Human**: Choose hair style, hair color, skin tone, racing suit color, accessory, and kart color, **plus upload or drag-and-drop a face photo (PNG/JPG/WebP)** with zoom, vertical offset, cartoon filter, and oval alpha-feathered 3D face mapping.
+- **LAN Multiplayer**:
+  - UDP broadcast room discovery on port `37421` + direct IP connect fallback on port `37420`.
+  - Automatic chunked transfer of custom face photos over LAN so every player sees each other's custom faces in the race.
+- **2 Procedural 3D Circuits & Arcade Gameplay**:
+  - **Meadow Circuit** & **Canyon Loop** with hills, banked corners, boost pads, item boxes (`Turbo`, `Shield`, `Cake`, `Banana`), drift mini-turbo, and AI opponents.
+
+## License & Commercial Use
+
+- **Engine & Original Code (`src/`)**: Licensed under **[Apache-2.0](LICENSE)** — allows commercial use, monetization (such as in-track company/sponsor banners synced over LAN or network), and commercial events, with patent protection and trademark separation.
+- **Third-Party Open-Source Assets**: Optional SuperTuxKart character imports follow **CC-BY-SA 3.0 / 4.0** (commercial use permitted with attribution; see [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)).
+
+## Quick Start (Desktop)
+
+### Windows
+Open a Visual Studio Developer Command Prompt (or ensure MSVC `link.exe` is in `PATH`) and run:
+```bash
+cargo run --release
+```
+
+### Linux / Ubuntu
+Install Bevy system dependencies first:
+```bash
+sudo apt-get install -y g++ pkg-config libx11-dev libasound2-dev libudev-dev libxkbcommon-x11-dev libwayland-dev
+cargo run --release
+```
+
+### macOS
+```bash
+cargo run --release
+```
+
+### Android
+See [android/README.md](android/README.md) and [android/build_android.ps1](android/build_android.ps1).
+
+## Controls
+
+| Action | Desktop Key | Touch / Mobile |
+| :--- | :--- | :--- |
+| Accelerate / Brake | `W` / `S` or `Up` / `Down` | `GAS` / `BRAKE` |
+| Steer Left / Right | `A` / `D` or `Left` / `Right` | `LEFT` / `RIGHT` |
+| Drift (hold in turn, release for Mini-Turbo) | `Shift` or `Space` | `DRIFT` |
+| Use Item | `E` or `F` | `ITEM` |
+| Toggle First-Person Cockpit / Chase View | `V` or `C` | `View [V]` button |
+| Look Behind | `B` or `Tab` | — |
+| Return to Menu | `Esc` | `Menu` button |
+
+## Importing Official Open-Source SuperTuxKart Characters
+
+```bash
+python tools/import_stk_assets.py --list-recommended
+python tools/import_stk_assets.py --stk-karts /path/to/stk-assets/karts
+```
+
+See [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) for CC-BY-SA attribution rules.

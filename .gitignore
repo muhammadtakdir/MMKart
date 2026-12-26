@@ -1,0 +1,11 @@
+/target/
+mmkart_profile.json
+*.log
+.DS_Store
+Thumbs.db
+android/app/src/main/jniLibs/
+assets/characters/*/model.glb
+assets/faces/*.png
+assets/faces/*.jpg
+assets/faces/*.jpeg
+assets/faces/*.webp

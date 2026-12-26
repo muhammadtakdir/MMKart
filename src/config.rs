@@ -1,0 +1,52 @@
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+
+use crate::character::custom::CustomHumanConfig;
+use crate::state::{CharacterId, RaceSettings, TrackId};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SavedProfile {
+    pub player_name: String,
+    pub selected_character: CharacterId,
+    pub selected_track: TrackId,
+    pub touch_controls: bool,
+    pub custom_human: CustomHumanConfig,
+}
+
+impl Default for SavedProfile {
+    fn default() -> Self {
+        Self {
+            player_name: "Driver".to_string(),
+            selected_character: CharacterId::Tux,
+            selected_track: TrackId::MeadowCircuit,
+            touch_controls: cfg!(target_os = "android"),
+            custom_human: CustomHumanConfig::default(),
+        }
+    }
+}
+
+pub fn profile_path() -> PathBuf {
+    PathBuf::from("mmkart_profile.json")
+}
+
+pub fn load_profile() -> SavedProfile {
+    let path = profile_path();
+    let Ok(raw) = std::fs::read_to_string(&path) else {
+        return SavedProfile::default();
+    };
+    serde_json::from_str(&raw).unwrap_or_default()
+}
+
+pub fn save_profile(settings: &RaceSettings, custom: &CustomHumanConfig) {
+    let profile = SavedProfile {
+        player_name: settings.player_name.clone(),
+        selected_character: settings.selected_character,
+        selected_track: settings.selected_track,
+        touch_controls: settings.touch_controls,
+        custom_human: custom.clone(),
+    };
+    if let Ok(json) = serde_json::to_string_pretty(&profile) {
+        let _ = std::fs::write(profile_path(), json);
+    }
+}
