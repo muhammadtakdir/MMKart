@@ -95,6 +95,7 @@ pub fn step_kart_kinematics(
     spline: &TrackSpline,
     total_laps: u8,
     race_time: f32,
+    speed_scale: f32,
     dt: f32,
 ) {
     let dt = dt.clamp(0.0, 0.05);
@@ -155,9 +156,9 @@ pub fn step_kart_kinematics(
         1.0
     };
     let top_speed = if kart.boost_timer > 0.0 {
-        BOOST_TOP_SPEED
+        BOOST_TOP_SPEED * speed_scale
     } else {
-        NORMAL_TOP_SPEED * offroad_cap
+        NORMAL_TOP_SPEED * offroad_cap * speed_scale
     };
 
     if kart.spin_timer <= 0.0 {
@@ -291,6 +292,11 @@ pub fn step_all_karts(
     race_clock.race_time += dt;
 
     for (_entity, mut kart, mut tf, input) in &mut karts {
+        let speed_scale = if !kart.is_local && !kart.is_remote_human {
+            settings.difficulty.ai_speed_multiplier()
+        } else {
+            1.0
+        };
         step_kart_kinematics(
             &mut kart,
             &mut tf,
@@ -298,6 +304,7 @@ pub fn step_all_karts(
             &active_track.spline,
             settings.total_laps,
             race_clock.race_time,
+            speed_scale,
             dt,
         );
 
@@ -462,7 +469,7 @@ mod tests {
         };
 
         for _ in 0..60 {
-            step_kart_kinematics(&mut kart, &mut tf, &accel_input, &spline, 3, 1.0, 1.0 / 30.0);
+            step_kart_kinematics(&mut kart, &mut tf, &accel_input, &spline, 3, 1.0, 1.0, 1.0 / 30.0);
         }
         assert!(kart.speed > 20.0, "kart should accelerate, speed={}", kart.speed);
 
@@ -473,7 +480,7 @@ mod tests {
             use_item: false,
         };
         for _ in 0..30 {
-            step_kart_kinematics(&mut kart, &mut tf, &drift_input, &spline, 3, 2.0, 1.0 / 30.0);
+            step_kart_kinematics(&mut kart, &mut tf, &drift_input, &spline, 3, 2.0, 1.0, 1.0 / 30.0);
         }
         assert!(
             kart.drift_charge >= 0.75,
@@ -483,7 +490,7 @@ mod tests {
         );
 
         // Release drift -> mini-turbo boost!
-        step_kart_kinematics(&mut kart, &mut tf, &accel_input, &spline, 3, 3.0, 1.0 / 30.0);
+        step_kart_kinematics(&mut kart, &mut tf, &accel_input, &spline, 3, 3.0, 1.0, 1.0 / 30.0);
         assert!(kart.boost_timer > 0.5, "releasing charged drift should trigger boost");
     }
 
@@ -496,7 +503,7 @@ mod tests {
         kart.speed = 32.0;
 
         let input = KartInput::default();
-        step_kart_kinematics(&mut kart, &mut tf, &input, &spline, 3, 1.0, 1.0 / 30.0);
+        step_kart_kinematics(&mut kart, &mut tf, &input, &spline, 3, 1.0, 1.0, 1.0 / 30.0);
         let proj = spline.project_point(tf.translation);
         assert!(proj.lateral.abs() <= proj.road_half_width + 4.9);
     }

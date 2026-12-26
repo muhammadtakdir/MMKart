@@ -5,7 +5,8 @@ use bevy::prelude::*;
 use crate::character::custom::CustomHumanConfig;
 use crate::config::save_profile;
 use crate::controls::{BindKey, BindPadButton, ControlAction, ControlSettings, GamepadPreset};
-use crate::state::{AppState, ControlsReturnState, MenuEntity, RaceSettings};
+use crate::i18n::{control_action_label, gamepad_preset_label, tr};
+use crate::state::{AppState, ControlsReturnState, Language, MenuEntity, RaceSettings};
 use crate::ui::{
     spawn_compact_button, spawn_section_title, ButtonTone, ACCENT_RED, BG_CARD, BG_CONTROL,
     BG_PANEL, BORDER_HAIRLINE, SEMANTIC_GREEN, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
@@ -51,9 +52,11 @@ pub struct ControlsTuningText;
 pub fn setup_controls_settings(
     mut commands: Commands,
     controls: Res<ControlSettings>,
+    settings: Res<RaceSettings>,
     mut rebind: ResMut<RebindState>,
 ) {
     rebind.listening = None;
+    let lang = settings.language;
 
     commands
         .spawn((
@@ -61,7 +64,7 @@ pub fn setup_controls_settings(
             Node {
                 width: Val::Percent(100.0),
                 height: Val::Percent(100.0),
-                padding: UiRect::all(Val::Px(20.0)),
+                padding: UiRect::all(Val::Px(14.0)),
                 justify_content: JustifyContent::FlexStart,
                 align_items: AlignItems::Stretch,
                 ..default()
@@ -70,10 +73,10 @@ pub fn setup_controls_settings(
         .with_children(|root| {
             root.spawn((
                 Node {
-                    width: Val::Px(548.0),
-                    padding: UiRect::all(Val::Px(20.0)),
+                    width: Val::Px(560.0),
+                    padding: UiRect::all(Val::Px(14.0)),
                     flex_direction: FlexDirection::Column,
-                    row_gap: Val::Px(8.0),
+                    row_gap: Val::Px(5.0),
                     border: UiRect::all(Val::Px(1.0)),
                     ..default()
                 },
@@ -82,22 +85,36 @@ pub fn setup_controls_settings(
                 BorderRadius::all(Val::Px(12.0)),
             ))
             .with_children(|panel| {
-                panel.spawn((
-                    Text::new("Controls & Gamepad"),
-                    TextFont {
-                        font_size: 22.0,
+                panel
+                    .spawn(Node {
+                        justify_content: JustifyContent::SpaceBetween,
+                        align_items: AlignItems::Center,
                         ..default()
-                    },
-                    TextColor(TEXT_PRIMARY),
-                ));
+                    })
+                    .with_children(|hdr| {
+                        hdr.spawn((
+                            Text::new(tr(lang, "Controls & Gamepad", "Kontrol & Gamepad")),
+                            TextFont {
+                                font_size: 20.0,
+                                ..default()
+                            },
+                            TextColor(TEXT_PRIMARY),
+                        ));
+                        spawn_compact_button(
+                            hdr,
+                            tr(lang, "Back (Esc)", "Kembali (Esc)"),
+                            ButtonTone::Primary,
+                            ControlsBtn::Back,
+                        );
+                    });
 
                 // Live Gamepad status card
                 panel
                     .spawn((
                         Node {
-                            padding: UiRect::all(Val::Px(10.0)),
+                            padding: UiRect::all(Val::Px(8.0)),
                             flex_direction: FlexDirection::Column,
-                            row_gap: Val::Px(4.0),
+                            row_gap: Val::Px(3.0),
                             border: UiRect::all(Val::Px(1.0)),
                             ..default()
                         },
@@ -108,18 +125,26 @@ pub fn setup_controls_settings(
                     .with_children(|card| {
                         card.spawn((
                             GamepadStatusText,
-                            Text::new("Checking connected gamepads..."),
+                            Text::new(tr(
+                                lang,
+                                "Checking connected gamepads...",
+                                "Memeriksa gamepad terhubung...",
+                            )),
                             TextFont {
-                                font_size: 13.0,
+                                font_size: 12.0,
                                 ..default()
                             },
                             TextColor(SEMANTIC_GREEN),
                         ));
                         card.spawn((
                             GamepadLiveInputText,
-                            Text::new("Live Stick X: 0.00  |  Gas: 0%  |  Brake: 0%"),
+                            Text::new(tr(
+                                lang,
+                                "Live Steer: +0.00  |  Gas: 0%  |  Brake: 0%",
+                                "Setir: +0.00  |  Gas: 0%  |  Rem: 0%",
+                            )),
                             TextFont {
-                                font_size: 12.0,
+                                font_size: 11.5,
                                 ..default()
                             },
                             TextColor(TEXT_MUTED),
@@ -139,9 +164,9 @@ pub fn setup_controls_settings(
                         spawn_compact_button(
                             row,
                             if controls.gamepad_enabled {
-                                "Gamepad: On"
+                                tr(lang, "Gamepad: On", "Gamepad: Aktif")
                             } else {
-                                "Gamepad: Off"
+                                tr(lang, "Gamepad: Off", "Gamepad: Mati")
                             },
                             if controls.gamepad_enabled {
                                 ButtonTone::Active
@@ -152,7 +177,7 @@ pub fn setup_controls_settings(
                         );
                         spawn_compact_button(
                             row,
-                            "Standard (RT/LT)",
+                            gamepad_preset_label(lang, GamepadPreset::Standard),
                             if controls.preset == GamepadPreset::Standard {
                                 ButtonTone::Active
                             } else {
@@ -162,7 +187,7 @@ pub fn setup_controls_settings(
                         );
                         spawn_compact_button(
                             row,
-                            "Classic (A/B)",
+                            gamepad_preset_label(lang, GamepadPreset::Classic),
                             if controls.preset == GamepadPreset::Classic {
                                 ButtonTone::Active
                             } else {
@@ -172,17 +197,17 @@ pub fn setup_controls_settings(
                         );
                         spawn_compact_button(
                             row,
-                            "Reset",
+                            tr(lang, "Reset", "Reset"),
                             ButtonTone::Secondary,
                             ControlsBtn::ResetDefaults,
                         );
                     });
 
                 // Deadzone, Sensitivity, Invert, D-Pad
-                spawn_section_title(panel, "Steering & Stick Tuning");
+                spawn_section_title(panel, tr(lang, "Steering & Stick Tuning", "Setelan Setir & Analog"));
                 panel.spawn((
                     ControlsTuningText,
-                    Text::new(format_tuning_line(&controls)),
+                    Text::new(format_tuning_line(&controls, lang)),
                     TextFont {
                         font_size: 12.0,
                         ..default()
@@ -205,9 +230,9 @@ pub fn setup_controls_settings(
                         spawn_compact_button(
                             row,
                             if controls.invert_steer {
-                                "Invert: On"
+                                tr(lang, "Invert: On", "Balik Setir: Ya")
                             } else {
-                                "Invert: Off"
+                                tr(lang, "Invert: Off", "Balik Setir: Tidak")
                             },
                             ButtonTone::Secondary,
                             ControlsBtn::ToggleInvertSteer,
@@ -225,12 +250,19 @@ pub fn setup_controls_settings(
                     });
 
                 // Key & Gamepad Binding Table
-                spawn_section_title(panel, "Button Mapping (Click a button to rebind, Esc cancels)");
+                spawn_section_title(
+                    panel,
+                    tr(
+                        lang,
+                        "Button Mapping (Click a button to rebind, Esc cancels)",
+                        "Pemetaan Tombol (Klik tombol untuk ubah, Esc batal)",
+                    ),
+                );
                 for &action in ControlAction::rebindable_actions() {
                     panel
                         .spawn((
                             Node {
-                                padding: UiRect::axes(Val::Px(10.0), Val::Px(4.0)),
+                                padding: UiRect::axes(Val::Px(10.0), Val::Px(3.0)),
                                 justify_content: JustifyContent::SpaceBetween,
                                 align_items: AlignItems::Center,
                                 column_gap: Val::Px(8.0),
@@ -243,14 +275,14 @@ pub fn setup_controls_settings(
                         ))
                         .with_children(|row| {
                             row.spawn((
-                                Text::new(action.label()),
+                                Text::new(control_action_label(lang, action)),
                                 TextFont {
-                                    font_size: 13.0,
+                                    font_size: 12.5,
                                     ..default()
                                 },
                                 TextColor(TEXT_PRIMARY),
                                 Node {
-                                    width: Val::Px(170.0),
+                                    width: Val::Px(180.0),
                                     ..default()
                                 },
                             ));
@@ -280,16 +312,25 @@ pub fn setup_controls_settings(
                 }
 
                 panel.spawn((
-                    Text::new("Steering keys: W/A/S/D or Arrow keys | Analog: Left Stick"),
+                    Text::new(tr(
+                        lang,
+                        "Steering keys: W/A/S/D or Arrow keys | Analog: Left Stick",
+                        "Tombol setir: W/A/S/D atau Panah | Analog: Stik Kiri",
+                    )),
                     TextFont {
-                        font_size: 12.0,
+                        font_size: 11.5,
                         ..default()
                     },
                     TextColor(TEXT_MUTED),
                 ));
 
                 panel.spawn((Node { flex_grow: 1.0, ..default() },));
-                spawn_compact_button(panel, "Back", ButtonTone::Primary, ControlsBtn::Back);
+                spawn_compact_button(
+                    panel,
+                    tr(lang, "Back", "Kembali"),
+                    ButtonTone::Primary,
+                    ControlsBtn::Back,
+                );
             });
         });
 }
@@ -302,8 +343,8 @@ fn spawn_binding_cell(parent: &mut ChildSpawnerCommands, label: &str, marker: Co
             marker,
             Node {
                 width: Val::Px(140.0),
-                min_height: Val::Px(32.0),
-                padding: UiRect::axes(Val::Px(8.0), Val::Px(4.0)),
+                min_height: Val::Px(28.0),
+                padding: UiRect::axes(Val::Px(8.0), Val::Px(3.0)),
                 justify_content: JustifyContent::Center,
                 align_items: AlignItems::Center,
                 border: UiRect::all(Val::Px(1.0)),
@@ -325,11 +366,14 @@ fn spawn_binding_cell(parent: &mut ChildSpawnerCommands, label: &str, marker: Co
         });
 }
 
-fn format_tuning_line(controls: &ControlSettings) -> String {
+fn format_tuning_line(controls: &ControlSettings, lang: Language) -> String {
     format!(
-        "Preset: {}  |  Deadzone: {:.0}%  |  Sensitivity: {:.2}x",
-        controls.preset.label(),
+        "{}: {}  |  {}: {:.0}%  |  {}: {:.2}x",
+        tr(lang, "Preset", "Preset"),
+        gamepad_preset_label(lang, controls.preset),
+        tr(lang, "Deadzone", "Deadzone"),
         controls.stick_deadzone * 100.0,
+        tr(lang, "Sensitivity", "Sensitivitas"),
         controls.steer_sensitivity
     )
 }
@@ -417,8 +461,17 @@ pub fn capture_control_rebind(
     mut controls: ResMut<ControlSettings>,
     settings: Res<RaceSettings>,
     custom: Res<CustomHumanConfig>,
+    return_state: Res<ControlsReturnState>,
+    mut next_state: ResMut<NextState<AppState>>,
 ) {
     let Some((action, target)) = rebind.listening else {
+        for ev in key_events.read() {
+            if ev.state == ButtonState::Pressed && ev.key_code == KeyCode::Escape {
+                save_profile(&settings, &custom, &controls);
+                next_state.set(return_state.0);
+                return;
+            }
+        }
         return;
     };
 
@@ -458,6 +511,7 @@ pub fn capture_control_rebind(
 
 pub fn update_controls_ui(
     controls: Res<ControlSettings>,
+    settings: Res<RaceSettings>,
     rebind: Res<RebindState>,
     gamepads: Query<(&Gamepad, Option<&Name>)>,
     mut status_q: Query<&mut Text, With<GamepadStatusText>>,
@@ -502,12 +556,20 @@ pub fn update_controls_ui(
         }
     }
 
+    let lang = settings.language;
+
     if let Ok(mut t) = status_q.single_mut() {
         **t = if connected_names.is_empty() {
-            "No gamepad detected - plug in USB or pair Bluetooth controller".to_string()
+            tr(
+                lang,
+                "No gamepad detected - plug in USB or pair Bluetooth controller",
+                "Gamepad tidak terdeteksi - colok USB atau hubungkan Bluetooth",
+            )
+            .to_string()
         } else {
             format!(
-                "Connected ({}): {}",
+                "{} ({}): {}",
+                tr(lang, "Connected", "Terhubung"),
                 connected_names.len(),
                 connected_names.join(", ")
             )
@@ -516,25 +578,31 @@ pub fn update_controls_ui(
 
     if let Ok(mut t) = live_q.single_mut() {
         **t = format!(
-            "Live Steer: {:+.2}  |  Gas: {:.0}%  |  Brake: {:.0}%",
+            "{}: {:+.2}  |  {}: {:.0}%  |  {}: {:.0}%",
+            tr(lang, "Live Steer", "Setir"),
             live_steer,
+            tr(lang, "Gas", "Gas"),
             live_gas * 100.0,
+            tr(lang, "Brake", "Rem"),
             live_brake * 100.0
         );
     }
 
     if let Ok(mut t) = tuning_q.single_mut() {
-        **t = format_tuning_line(&controls);
+        **t = format_tuning_line(&controls, lang);
     }
 
     for (btn, mut tone, mut bg, children) in &mut btn_q {
         let (new_label, active) = match btn {
             ControlsBtn::ToggleGamepadEnabled => (
-                Some(if controls.gamepad_enabled {
-                    "Gamepad: On".to_string()
-                } else {
-                    "Gamepad: Off".to_string()
-                }),
+                Some(
+                    if controls.gamepad_enabled {
+                        tr(lang, "Gamepad: On", "Gamepad: Aktif")
+                    } else {
+                        tr(lang, "Gamepad: Off", "Gamepad: Mati")
+                    }
+                    .to_string(),
+                ),
                 controls.gamepad_enabled,
             ),
             ControlsBtn::PresetStandard => {
@@ -544,25 +612,28 @@ pub fn update_controls_ui(
                 (None, controls.preset == GamepadPreset::Classic)
             }
             ControlsBtn::ToggleInvertSteer => (
-                Some(if controls.invert_steer {
-                    "Invert: On".to_string()
-                } else {
-                    "Invert: Off".to_string()
-                }),
+                Some(
+                    if controls.invert_steer {
+                        tr(lang, "Invert: On", "Balik Setir: Ya")
+                    } else {
+                        tr(lang, "Invert: Off", "Balik Setir: Tidak")
+                    }
+                    .to_string(),
+                ),
                 controls.invert_steer,
             ),
             ControlsBtn::ToggleDpadSteer => (
                 Some(if controls.use_dpad_steer {
-                    "D-Pad: On".to_string()
+                    "D-Pad: On"
                 } else {
-                    "D-Pad: Off".to_string()
-                }),
+                    "D-Pad: Off"
+                }.to_string()),
                 controls.use_dpad_steer,
             ),
             ControlsBtn::RebindKey(action) => {
                 let is_listening = rebind.listening == Some((*action, RebindTarget::Keyboard));
                 let txt = if is_listening {
-                    "Press key...".to_string()
+                    tr(lang, "Press key...", "Tekan tombol...").to_string()
                 } else {
                     controls.key_for(*action).label().to_string()
                 };
@@ -571,7 +642,7 @@ pub fn update_controls_ui(
             ControlsBtn::RebindPad(action) => {
                 let is_listening = rebind.listening == Some((*action, RebindTarget::Gamepad));
                 let txt = if is_listening {
-                    "Press pad...".to_string()
+                    tr(lang, "Press pad...", "Tekan pad...").to_string()
                 } else {
                     controls
                         .pad_for(*action)

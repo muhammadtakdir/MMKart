@@ -1,7 +1,8 @@
 use bevy::prelude::*;
 use bevy::window::FileDragAndDrop;
 
-use crate::state::{BannerReturnState, MenuEntity};
+use crate::i18n::tr;
+use crate::state::{BannerReturnState, MenuEntity, RaceSettings};
 use crate::track::banners::SponsorBannerStore;
 use crate::ui::{
     spawn_compact_button, spawn_section_title, ButtonTone, BG_CARD, BG_PANEL, BORDER_HAIRLINE,
@@ -30,14 +31,17 @@ pub struct BannerMgrListContainer;
 pub fn setup_banner_manager(
     mut commands: Commands,
     banner_store: Res<SponsorBannerStore>,
+    settings: Res<RaceSettings>,
 ) {
+    let lang = settings.language;
+
     commands
         .spawn((
             MenuEntity,
             Node {
                 width: Val::Percent(100.0),
                 height: Val::Percent(100.0),
-                padding: UiRect::all(Val::Px(20.0)),
+                padding: UiRect::all(Val::Px(14.0)),
                 justify_content: JustifyContent::FlexStart,
                 align_items: AlignItems::Stretch,
                 ..default()
@@ -47,9 +51,9 @@ pub fn setup_banner_manager(
             root.spawn((
                 Node {
                     width: Val::Px(560.0),
-                    padding: UiRect::all(Val::Px(20.0)),
+                    padding: UiRect::all(Val::Px(16.0)),
                     flex_direction: FlexDirection::Column,
-                    row_gap: Val::Px(8.0),
+                    row_gap: Val::Px(7.0),
                     border: UiRect::all(Val::Px(1.0)),
                     ..default()
                 },
@@ -58,20 +62,40 @@ pub fn setup_banner_manager(
                 BorderRadius::all(Val::Px(12.0)),
             ))
             .with_children(|panel| {
-                panel.spawn((
-                    Text::new("Sponsor Banner Manager"),
-                    TextFont {
-                        font_size: 22.0,
+                panel
+                    .spawn(Node {
+                        justify_content: JustifyContent::SpaceBetween,
+                        align_items: AlignItems::Center,
                         ..default()
-                    },
-                    TextColor(TEXT_PRIMARY),
-                ));
+                    })
+                    .with_children(|hdr| {
+                        hdr.spawn((
+                            Text::new(tr(lang, "Sponsor Banner Manager", "Manajer Banner Sponsor")),
+                            TextFont {
+                                font_size: 20.0,
+                                ..default()
+                            },
+                            TextColor(TEXT_PRIMARY),
+                        ));
+                        spawn_compact_button(
+                            hdr,
+                            tr(lang, "Back (Esc)", "Kembali (Esc)"),
+                            ButtonTone::Primary,
+                            BannerMgrBtn::Back,
+                        );
+                    });
 
                 panel.spawn((
                     BannerMgrStatusText,
                     Text::new(format!(
-                        "Active: {} | Auto-synced to all LAN players when hosting",
-                        banner_store.source_label
+                        "{}: {} | {}",
+                        tr(lang, "Active", "Aktif"),
+                        banner_store.source_label,
+                        tr(
+                            lang,
+                            "Auto-synced to all LAN players when hosting",
+                            "Otomatis tersinkron ke semua pemain LAN saat host",
+                        )
                     )),
                     TextFont {
                         font_size: 12.0,
@@ -92,25 +116,25 @@ pub fn setup_banner_manager(
                     .with_children(|row| {
                         spawn_compact_button(
                             row,
-                            "+ Upload Banner(s)",
+                            tr(lang, "+ Upload Banner(s)", "+ Unggah Banner"),
                             ButtonTone::Primary,
                             BannerMgrBtn::UploadBanners,
                         );
                         spawn_compact_button(
                             row,
-                            "Rotate -",
+                            tr(lang, "Rotate -", "Rotasi -"),
                             ButtonTone::Secondary,
                             BannerMgrBtn::RotateDown,
                         );
                         spawn_compact_button(
                             row,
-                            "Rotate +",
+                            tr(lang, "Rotate +", "Rotasi +"),
                             ButtonTone::Secondary,
                             BannerMgrBtn::RotateUp,
                         );
                         spawn_compact_button(
                             row,
-                            "Reset Defaults",
+                            tr(lang, "Reset Defaults", "Reset Default"),
                             ButtonTone::Secondary,
                             BannerMgrBtn::ResetDefaults,
                         );
@@ -119,8 +143,14 @@ pub fn setup_banner_manager(
                 panel.spawn((
                     BannerRotateText,
                     Text::new(format!(
-                        "Billboard rotation interval: {:.0}s  |  Drop PNG/JPG/WebP onto window (512x128 recommended)",
-                        banner_store.config.rotate_seconds
+                        "{}: {:.0}s  |  {}",
+                        tr(lang, "Billboard rotation interval", "Interval rotasi papan iklan"),
+                        banner_store.config.rotate_seconds,
+                        tr(
+                            lang,
+                            "Drop PNG/JPG/WebP onto window (512x128 recommended)",
+                            "Seret PNG/JPG/WebP ke jendela (disarankan 512x128)",
+                        )
                     )),
                     TextFont {
                         font_size: 12.0,
@@ -129,12 +159,19 @@ pub fn setup_banner_manager(
                     TextColor(TEXT_MUTED),
                 ));
 
-                spawn_section_title(panel, "Active Trackside Billboards (Max 8)");
+                spawn_section_title(
+                    panel,
+                    tr(
+                        lang,
+                        "Active Trackside Billboards (Max 8)",
+                        "Papan Iklan Sisi Lintasan Aktif (Maks 8)",
+                    ),
+                );
                 panel.spawn((
                     BannerMgrListContainer,
                     Node {
                         padding: UiRect::all(Val::Px(10.0)),
-                        min_height: Val::Px(260.0),
+                        min_height: Val::Px(240.0),
                         flex_grow: 1.0,
                         flex_direction: FlexDirection::Column,
                         row_gap: Val::Px(6.0),
@@ -147,18 +184,28 @@ pub fn setup_banner_manager(
                     BorderRadius::all(Val::Px(8.0)),
                 ));
 
-                spawn_compact_button(panel, "Back", ButtonTone::Secondary, BannerMgrBtn::Back);
+                spawn_compact_button(
+                    panel,
+                    tr(lang, "Back", "Kembali"),
+                    ButtonTone::Secondary,
+                    BannerMgrBtn::Back,
+                );
             });
         });
 }
 
 pub fn handle_banner_manager_actions(
+    keys: Res<ButtonInput<KeyCode>>,
     interaction_q: Query<(&Interaction, &BannerMgrBtn), (Changed<Interaction>, With<Button>)>,
     mut banner_store: ResMut<SponsorBannerStore>,
     mut images: ResMut<Assets<Image>>,
     return_state: Res<BannerReturnState>,
     mut next_state: ResMut<NextState<crate::state::AppState>>,
 ) {
+    if keys.just_pressed(KeyCode::Escape) {
+        next_state.set(return_state.0);
+        return;
+    }
     for (interaction, btn) in &interaction_q {
         if *interaction != Interaction::Pressed {
             continue;
@@ -215,22 +262,36 @@ pub fn handle_banner_drag_and_drop(
 pub fn refresh_banner_manager_ui(
     mut commands: Commands,
     banner_store: Res<SponsorBannerStore>,
+    settings: Res<RaceSettings>,
     mut status_q: Query<&mut Text, With<BannerMgrStatusText>>,
     mut rot_q: Query<&mut Text, (With<BannerRotateText>, Without<BannerMgrStatusText>)>,
     list_q: Query<Entity, With<BannerMgrListContainer>>,
     children_q: Query<&Children>,
     mut last_rev: Local<u64>,
 ) {
+    let lang = settings.language;
     if let Ok(mut t) = status_q.single_mut() {
         **t = format!(
-            "Active: {} | Auto-synced to all LAN players when hosting",
-            banner_store.source_label
+            "{}: {} | {}",
+            tr(lang, "Active", "Aktif"),
+            banner_store.source_label,
+            tr(
+                lang,
+                "Auto-synced to all LAN players when hosting",
+                "Otomatis tersinkron ke semua pemain LAN saat host",
+            )
         );
     }
     if let Ok(mut t) = rot_q.single_mut() {
         **t = format!(
-            "Billboard rotation interval: {:.0}s  |  Drop PNG/JPG/WebP onto window (512x128 recommended)",
-            banner_store.config.rotate_seconds
+            "{}: {:.0}s  |  {}",
+            tr(lang, "Billboard rotation interval", "Interval rotasi papan iklan"),
+            banner_store.config.rotate_seconds,
+            tr(
+                lang,
+                "Drop PNG/JPG/WebP onto window (512x128 recommended)",
+                "Seret PNG/JPG/WebP ke jendela (disarankan 512x128)",
+            )
         );
     }
 
@@ -299,7 +360,7 @@ pub fn refresh_banner_manager_ui(
                     if !banner_store.is_default {
                         spawn_compact_button(
                             row,
-                            "Remove",
+                            tr(lang, "Remove", "Hapus"),
                             ButtonTone::Secondary,
                             BannerMgrBtn::Remove(idx),
                         );

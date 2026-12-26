@@ -1,19 +1,22 @@
+use bevy::input::keyboard::{Key, KeyboardInput};
+use bevy::input::ButtonState;
 use bevy::prelude::*;
 
 use crate::character::custom::CustomHumanConfig;
 use crate::character::face_texture::FaceTextureStore;
 use crate::config::save_profile;
 use crate::controls::ControlSettings;
+use crate::i18n::{camera_label, character_desc, difficulty_label, tr};
 use crate::network::LanSession;
 use crate::state::{
-    AppState, BannerReturnState, CharacterId, ControlsReturnState, MenuEntity, RaceSettings,
-    TrackId,
+    AppState, BannerReturnState, CharacterId, ControlsReturnState, DifficultyLevel, MenuEntity,
+    RaceSettings, TrackId,
 };
 use crate::track::osm_import::CustomTrackStore;
 use crate::track::preview::TrackPreviewStore;
 use crate::ui::{
-    spawn_compact_button, spawn_section_title, spawn_styled_button, ButtonTone, BG_CARD, BG_PANEL,
-    BORDER_HAIRLINE, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
+    spawn_compact_button, spawn_section_title, spawn_styled_button, ButtonTone, BG_CARD,
+    BG_CONTROL, BG_PANEL, BORDER_HAIRLINE, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
 };
 
 #[derive(Component)]
@@ -26,6 +29,7 @@ pub enum MainMenuBtn {
     SponsorBanners,
     ToggleTouch,
     ToggleCockpitDefault,
+    ToggleLanguage,
     Quit,
 }
 
@@ -37,6 +41,7 @@ pub struct ViewToggleLabel;
 
 #[derive(Component)]
 pub enum CharSelectBtn {
+    ToggleEditName,
     PickCharacter(CharacterId),
     UploadFacePhoto,
     OpenCustomizer,
@@ -44,9 +49,13 @@ pub enum CharSelectBtn {
     PickTrack(TrackId),
     ImportOsmTrack,
     SetLaps(u8),
+    SetDifficulty(DifficultyLevel),
     StartRace,
     Back,
 }
+
+#[derive(Component)]
+pub struct PlayerNameText;
 
 #[derive(Component)]
 pub struct CharSummaryText;
@@ -68,11 +77,21 @@ pub struct TrackButtonsContainer;
 
 pub fn setup_main_menu(
     mut commands: Commands,
-    settings: Res<RaceSettings>,
+    mut settings: ResMut<RaceSettings>,
     custom_tracks: Res<CustomTrackStore>,
     mut lan: ResMut<LanSession>,
 ) {
     lan.leave_room();
+    settings.name_editing = false;
+    spawn_main_menu_ui(&mut commands, &settings, &custom_tracks);
+}
+
+fn spawn_main_menu_ui(
+    commands: &mut Commands,
+    settings: &RaceSettings,
+    custom_tracks: &CustomTrackStore,
+) {
+    let lang = settings.language;
 
     commands
         .spawn((
@@ -80,7 +99,7 @@ pub fn setup_main_menu(
             Node {
                 width: Val::Percent(100.0),
                 height: Val::Percent(100.0),
-                padding: UiRect::all(Val::Px(20.0)),
+                padding: UiRect::all(Val::Px(14.0)),
                 justify_content: JustifyContent::FlexStart,
                 align_items: AlignItems::Stretch,
                 ..default()
@@ -89,10 +108,10 @@ pub fn setup_main_menu(
         .with_children(|root| {
             root.spawn((
                 Node {
-                    width: Val::Px(396.0),
-                    padding: UiRect::all(Val::Px(20.0)),
+                    width: Val::Px(416.0),
+                    padding: UiRect::all(Val::Px(16.0)),
                     flex_direction: FlexDirection::Column,
-                    row_gap: Val::Px(8.0),
+                    row_gap: Val::Px(6.0),
                     border: UiRect::all(Val::Px(1.0)),
                     ..default()
                 },
@@ -104,20 +123,24 @@ pub fn setup_main_menu(
                 panel.spawn((
                     Text::new("MMKart"),
                     TextFont {
-                        font_size: 32.0,
+                        font_size: 28.0,
                         ..default()
                     },
                     TextColor(TEXT_PRIMARY),
                 ));
                 panel.spawn((
-                    Text::new("Cross-platform arcade kart racing in Rust"),
+                    Text::new(tr(
+                        lang,
+                        "Cross-platform arcade kart racing in Rust",
+                        "Game balap kart arkade lintas platform",
+                    )),
                     TextFont {
-                        font_size: 14.0,
+                        font_size: 13.0,
                         ..default()
                     },
                     TextColor(TEXT_SECONDARY),
                     Node {
-                        margin: UiRect::bottom(Val::Px(8.0)),
+                        margin: UiRect::bottom(Val::Px(4.0)),
                         ..default()
                     },
                 ));
@@ -126,9 +149,9 @@ pub fn setup_main_menu(
                 panel
                     .spawn((
                         Node {
-                            padding: UiRect::all(Val::Px(12.0)),
+                            padding: UiRect::all(Val::Px(10.0)),
                             flex_direction: FlexDirection::Column,
-                            row_gap: Val::Px(4.0),
+                            row_gap: Val::Px(3.0),
                             border: UiRect::all(Val::Px(1.0)),
                             ..default()
                         },
@@ -139,92 +162,139 @@ pub fn setup_main_menu(
                     .with_children(|card| {
                         card.spawn((
                             Text::new(format!(
-                                "Driver: {}   |   Track: {}",
+                                "{}: {} ({})  |  {}: {}",
+                                tr(lang, "Driver", "Pembalap"),
+                                settings.player_name,
                                 settings.selected_character.label(),
+                                tr(lang, "Track", "Lintasan"),
                                 custom_tracks.label_for(settings.selected_track)
                             )),
                             TextFont {
-                                font_size: 13.0,
+                                font_size: 12.5,
                                 ..default()
                             },
                             TextColor(TEXT_PRIMARY),
                         ));
                         card.spawn((
                             Text::new(format!(
-                                "Default camera: {}   |   {} laps",
-                                settings.camera_mode.label(),
-                                settings.total_laps
+                                "{}  |  {} {}  |  {}",
+                                camera_label(lang, settings.camera_mode),
+                                settings.total_laps,
+                                tr(lang, "Laps", "Putaran"),
+                                difficulty_label(lang, settings.difficulty)
                             )),
                             TextFont {
-                                font_size: 12.0,
+                                font_size: 11.5,
                                 ..default()
                             },
                             TextColor(TEXT_MUTED),
                         ));
                     });
 
-                spawn_section_title(panel, "Play");
-                spawn_styled_button(panel, "Quick Race", ButtonTone::Primary, MainMenuBtn::QuickRace);
+                spawn_section_title(panel, tr(lang, "Play", "Mulai"));
                 spawn_styled_button(
                     panel,
-                    "Select Racer & Track",
+                    tr(lang, "Quick Race", "Balapan Cepat"),
+                    ButtonTone::Primary,
+                    MainMenuBtn::QuickRace,
+                );
+                spawn_styled_button(
+                    panel,
+                    tr(lang, "Select Racer & Track", "Pilih Pembalap & Lintasan"),
                     ButtonTone::Secondary,
                     MainMenuBtn::CharacterSelect,
                 );
                 spawn_styled_button(
                     panel,
-                    "Customize Human & Face Photo",
+                    tr(
+                        lang,
+                        "Customize Human & Face Photo",
+                        "Kustomisasi Manusia & Foto Wajah",
+                    ),
                     ButtonTone::Secondary,
                     MainMenuBtn::Customizer,
                 );
                 spawn_styled_button(
                     panel,
-                    "LAN Multiplayer",
+                    tr(lang, "LAN Multiplayer", "Multiplayer LAN"),
                     ButtonTone::Secondary,
                     MainMenuBtn::LanLobby,
                 );
 
-                spawn_section_title(panel, "Preferences");
+                spawn_section_title(panel, tr(lang, "Preferences", "Pengaturan"));
                 spawn_styled_button(
                     panel,
-                    "Controls & Gamepad",
+                    tr(lang, "Controls & Gamepad", "Kontrol & Gamepad"),
                     ButtonTone::Secondary,
                     MainMenuBtn::Controls,
                 );
                 spawn_styled_button(
                     panel,
-                    "Sponsor Banners (Host)",
+                    tr(lang, "Sponsor Banners (Host)", "Banner Sponsor (Host)"),
                     ButtonTone::Secondary,
                     MainMenuBtn::SponsorBanners,
                 );
-                spawn_styled_button(
-                    panel,
-                    &format!("Camera: {}", settings.camera_mode.label()),
-                    ButtonTone::Secondary,
-                    MainMenuBtn::ToggleCockpitDefault,
-                );
 
-                spawn_styled_button(
-                    panel,
-                    if settings.touch_controls {
-                        "Touch Controls: On"
-                    } else {
-                        "Touch Controls: Off"
-                    },
-                    ButtonTone::Secondary,
-                    MainMenuBtn::ToggleTouch,
-                );
+                panel
+                    .spawn(Node {
+                        column_gap: Val::Px(6.0),
+                        row_gap: Val::Px(6.0),
+                        flex_direction: FlexDirection::Row,
+                        flex_wrap: FlexWrap::Wrap,
+                        ..default()
+                    })
+                    .with_children(|row| {
+                        spawn_compact_button(
+                            row,
+                            &format!(
+                                "{}: {}",
+                                tr(lang, "Camera", "Kamera"),
+                                camera_label(lang, settings.camera_mode)
+                            ),
+                            ButtonTone::Secondary,
+                            MainMenuBtn::ToggleCockpitDefault,
+                        );
+                        spawn_compact_button(
+                            row,
+                            if settings.touch_controls {
+                                tr(lang, "Touch: On", "Sentuh: Aktif")
+                            } else {
+                                tr(lang, "Touch: Off", "Sentuh: Mati")
+                            },
+                            ButtonTone::Secondary,
+                            MainMenuBtn::ToggleTouch,
+                        );
+                        spawn_compact_button(
+                            row,
+                            &format!(
+                                "{}: {}",
+                                tr(lang, "Lang", "Bahasa"),
+                                lang.display_name()
+                            ),
+                            ButtonTone::Secondary,
+                            MainMenuBtn::ToggleLanguage,
+                        );
+                    });
 
                 #[cfg(not(target_os = "android"))]
                 {
                     panel.spawn((Node { flex_grow: 1.0, ..default() },));
-                    spawn_styled_button(panel, "Exit", ButtonTone::Secondary, MainMenuBtn::Quit);
+                    spawn_styled_button(
+                        panel,
+                        tr(lang, "Exit", "Keluar"),
+                        ButtonTone::Secondary,
+                        MainMenuBtn::Quit,
+                    );
                 }
 
                 panel.spawn((
-                    Text::new("Drive: WASD / Arrows  |  Drift: Shift  |  Cockpit View: V"),
+                    Text::new(tr(
+                        lang,
+                        "Drive: WASD / Arrows  |  Drift: Shift  |  Cockpit: V",
+                        "Setir: WASD / Panah  |  Drift: Shift  |  Kokpit: V",
+                    )),
                     TextFont {
-                        font_size: 12.0,
+                        font_size: 11.5,
                         ..default()
                     },
                     TextColor(TEXT_MUTED),
@@ -234,17 +304,22 @@ pub fn setup_main_menu(
 }
 
 pub fn handle_main_menu_actions(
-    mut interaction_q: Query<(&Interaction, &MainMenuBtn, &Children), (Changed<Interaction>, With<Button>)>,
+    mut commands: Commands,
+    interaction_q: Query<(&Interaction, &MainMenuBtn, &Children), (Changed<Interaction>, With<Button>)>,
+    menu_entities: Query<Entity, With<MenuEntity>>,
     mut text_q: Query<&mut Text>,
     mut settings: ResMut<RaceSettings>,
     custom: Res<CustomHumanConfig>,
     controls: Res<ControlSettings>,
+    custom_tracks: Res<CustomTrackStore>,
     mut return_state: ResMut<ControlsReturnState>,
     mut banner_return: ResMut<BannerReturnState>,
     mut next_state: ResMut<NextState<AppState>>,
     mut exit: EventWriter<AppExit>,
 ) {
-    for (interaction, btn, children) in &mut interaction_q {
+    let mut rebuild_menu = false;
+
+    for (interaction, btn, children) in &interaction_q {
         if *interaction != Interaction::Pressed {
             continue;
         }
@@ -273,46 +348,68 @@ pub fn handle_main_menu_actions(
             }
             MainMenuBtn::ToggleCockpitDefault => {
                 settings.camera_mode = settings.camera_mode.toggle();
+                let lang = settings.language;
                 for child in children.iter() {
                     if let Ok(mut t) = text_q.get_mut(child) {
-                        **t = format!("Camera: {}", settings.camera_mode.label());
+                        **t = format!(
+                            "{}: {}",
+                            tr(lang, "Camera", "Kamera"),
+                            camera_label(lang, settings.camera_mode)
+                        );
                     }
                 }
             }
             MainMenuBtn::ToggleTouch => {
                 settings.touch_controls = !settings.touch_controls;
                 save_profile(&settings, &custom, &controls);
+                let lang = settings.language;
                 for child in children.iter() {
                     if let Ok(mut t) = text_q.get_mut(child) {
                         **t = if settings.touch_controls {
-                            "Touch Controls: On".to_string()
+                            tr(lang, "Touch: On", "Sentuh: Aktif")
                         } else {
-                            "Touch Controls: Off".to_string()
-                        };
+                            tr(lang, "Touch: Off", "Sentuh: Mati")
+                        }
+                        .to_string();
                     }
                 }
+            }
+            MainMenuBtn::ToggleLanguage => {
+                settings.language = settings.language.toggle();
+                save_profile(&settings, &custom, &controls);
+                rebuild_menu = true;
             }
             MainMenuBtn::Quit => {
                 exit.write(AppExit::Success);
             }
         }
     }
+
+    if rebuild_menu {
+        for e in &menu_entities {
+            commands.entity(e).despawn();
+        }
+        spawn_main_menu_ui(&mut commands, &settings, &custom_tracks);
+    }
 }
 
 pub fn setup_character_select(
     mut commands: Commands,
-    settings: Res<RaceSettings>,
+    mut settings: ResMut<RaceSettings>,
     face_store: Res<FaceTextureStore>,
     custom_tracks: Res<CustomTrackStore>,
     track_previews: Res<TrackPreviewStore>,
 ) {
+    settings.name_editing = false;
+    let lang = settings.language;
+
     commands
         .spawn((
             MenuEntity,
             Node {
                 width: Val::Percent(100.0),
                 height: Val::Percent(100.0),
-                padding: UiRect::all(Val::Px(20.0)),
+                padding: UiRect::all(Val::Px(14.0)),
                 justify_content: JustifyContent::FlexStart,
                 align_items: AlignItems::Stretch,
                 ..default()
@@ -321,10 +418,10 @@ pub fn setup_character_select(
         .with_children(|root| {
             root.spawn((
                 Node {
-                    width: Val::Px(460.0),
-                    padding: UiRect::all(Val::Px(20.0)),
+                    width: Val::Px(476.0),
+                    padding: UiRect::all(Val::Px(14.0)),
                     flex_direction: FlexDirection::Column,
-                    row_gap: Val::Px(8.0),
+                    row_gap: Val::Px(5.0),
                     border: UiRect::all(Val::Px(1.0)),
                     ..default()
                 },
@@ -333,16 +430,77 @@ pub fn setup_character_select(
                 BorderRadius::all(Val::Px(12.0)),
             ))
             .with_children(|panel| {
-                panel.spawn((
-                    Text::new("Racer & Track"),
-                    TextFont {
-                        font_size: 22.0,
+                panel
+                    .spawn(Node {
+                        justify_content: JustifyContent::SpaceBetween,
+                        align_items: AlignItems::Center,
                         ..default()
-                    },
-                    TextColor(TEXT_PRIMARY),
-                ));
+                    })
+                    .with_children(|hdr| {
+                        hdr.spawn((
+                            Text::new(tr(lang, "Racer & Track", "Pembalap & Lintasan")),
+                            TextFont {
+                                font_size: 20.0,
+                                ..default()
+                            },
+                            TextColor(TEXT_PRIMARY),
+                        ));
+                        spawn_compact_button(
+                            hdr,
+                            tr(lang, "Back (Esc)", "Kembali (Esc)"),
+                            ButtonTone::Primary,
+                            CharSelectBtn::Back,
+                        );
+                    });
 
-                spawn_section_title(panel, "Select Character");
+                // Player name input row
+                panel
+                    .spawn(Node {
+                        column_gap: Val::Px(8.0),
+                        flex_direction: FlexDirection::Row,
+                        align_items: AlignItems::Center,
+                        margin: UiRect::top(Val::Px(2.0)),
+                        ..default()
+                    })
+                    .with_children(|row| {
+                        row.spawn((
+                            Text::new(tr(lang, "Player Name:", "Nama Pemain:")),
+                            TextFont {
+                                font_size: 13.0,
+                                ..default()
+                            },
+                            TextColor(TEXT_SECONDARY),
+                        ));
+                        row.spawn((
+                            Button,
+                            ButtonTone::Secondary,
+                            CharSelectBtn::ToggleEditName,
+                            Node {
+                                flex_grow: 1.0,
+                                min_height: Val::Px(32.0),
+                                padding: UiRect::axes(Val::Px(10.0), Val::Px(4.0)),
+                                align_items: AlignItems::Center,
+                                border: UiRect::all(Val::Px(1.0)),
+                                ..default()
+                            },
+                            BackgroundColor(BG_CONTROL),
+                            BorderColor(BORDER_HAIRLINE),
+                            BorderRadius::all(Val::Px(8.0)),
+                        ))
+                        .with_children(|b| {
+                            b.spawn((
+                                PlayerNameText,
+                                Text::new(settings.player_name.clone()),
+                                TextFont {
+                                    font_size: 13.5,
+                                    ..default()
+                                },
+                                TextColor(TEXT_PRIMARY),
+                            ));
+                        });
+                    });
+
+                spawn_section_title(panel, tr(lang, "Select Character", "Pilih Karakter"));
                 panel
                     .spawn(Node {
                         column_gap: Val::Px(6.0),
@@ -371,11 +529,11 @@ pub fn setup_character_select(
                     CharSummaryText,
                     Text::new(format!(
                         "{} - {}",
-                        settings.selected_character.tagline(),
+                        character_desc(lang, settings.selected_character),
                         custom_tracks.subtitle_for(settings.selected_track)
                     )),
                     TextFont {
-                        font_size: 12.0,
+                        font_size: 11.5,
                         ..default()
                     },
                     TextColor(TEXT_SECONDARY),
@@ -385,7 +543,7 @@ pub fn setup_character_select(
                 panel
                     .spawn((
                         Node {
-                            padding: UiRect::all(Val::Px(10.0)),
+                            padding: UiRect::all(Val::Px(8.0)),
                             column_gap: Val::Px(10.0),
                             flex_direction: FlexDirection::Row,
                             align_items: AlignItems::Center,
@@ -401,8 +559,8 @@ pub fn setup_character_select(
                             CharSelectFacePreview,
                             ImageNode::new(face_store.local_texture.clone()),
                             Node {
-                                width: Val::Px(48.0),
-                                height: Val::Px(48.0),
+                                width: Val::Px(44.0),
+                                height: Val::Px(44.0),
                                 ..default()
                             },
                             BorderRadius::all(Val::Px(6.0)),
@@ -416,7 +574,11 @@ pub fn setup_character_select(
                         })
                         .with_children(|col| {
                             col.spawn((
-                                Text::new("Custom Human Face Photo"),
+                                Text::new(tr(
+                                    lang,
+                                    "Custom Human Face Photo",
+                                    "Foto Wajah Manusia Kustom",
+                                )),
                                 TextFont {
                                     font_size: 12.0,
                                     ..default()
@@ -431,13 +593,13 @@ pub fn setup_character_select(
                             .with_children(|btns| {
                                 spawn_compact_button(
                                     btns,
-                                    "Upload Photo",
+                                    tr(lang, "Upload Photo", "Unggah Foto"),
                                     ButtonTone::Secondary,
                                     CharSelectBtn::UploadFacePhoto,
                                 );
                                 spawn_compact_button(
                                     btns,
-                                    "Customize",
+                                    tr(lang, "Customize", "Kustomisasi"),
                                     ButtonTone::Secondary,
                                     CharSelectBtn::OpenCustomizer,
                                 );
@@ -445,7 +607,14 @@ pub fn setup_character_select(
                         });
                     });
 
-                spawn_section_title(panel, "Select Track (or import OpenStreetMap GPX / GeoJSON)");
+                spawn_section_title(
+                    panel,
+                    tr(
+                        lang,
+                        "Select Track (or import OpenStreetMap GPX / GeoJSON)",
+                        "Pilih Lintasan (atau impor OpenStreetMap GPX / GeoJSON)",
+                    ),
+                );
                 panel
                     .spawn((
                         TrackButtonsContainer,
@@ -473,20 +642,34 @@ pub fn setup_character_select(
                         }
                         spawn_compact_button(
                             row,
-                            "+ Import OSM / GPX",
+                            tr(lang, "+ Import OSM / GPX", "+ Impor OSM / GPX"),
                             ButtonTone::Secondary,
                             CharSelectBtn::ImportOsmTrack,
                         );
                     });
 
-                spawn_section_title(panel, "Laps");
+                // Laps row
                 panel
                     .spawn(Node {
-                        column_gap: Val::Px(8.0),
+                        column_gap: Val::Px(6.0),
+                        align_items: AlignItems::Center,
                         flex_direction: FlexDirection::Row,
+                        margin: UiRect::top(Val::Px(4.0)),
                         ..default()
                     })
                     .with_children(|row| {
+                        row.spawn((
+                            Text::new(tr(lang, "Laps:", "Putaran:")),
+                            TextFont {
+                                font_size: 12.5,
+                                ..default()
+                            },
+                            TextColor(TEXT_MUTED),
+                            Node {
+                                width: Val::Px(72.0),
+                                ..default()
+                            },
+                        ));
                         for laps in [2u8, 3, 5] {
                             let tone = if settings.total_laps == laps {
                                 ButtonTone::Active
@@ -495,16 +678,57 @@ pub fn setup_character_select(
                             };
                             spawn_compact_button(
                                 row,
-                                &format!("{laps} Laps"),
+                                &format!("{laps} {}", tr(lang, "Laps", "Lap")),
                                 tone,
                                 CharSelectBtn::SetLaps(laps),
                             );
                         }
                     });
 
+                // Difficulty row
+                panel
+                    .spawn(Node {
+                        column_gap: Val::Px(6.0),
+                        align_items: AlignItems::Center,
+                        flex_direction: FlexDirection::Row,
+                        ..default()
+                    })
+                    .with_children(|row| {
+                        row.spawn((
+                            Text::new(tr(lang, "Level:", "Kesulitan:")),
+                            TextFont {
+                                font_size: 12.5,
+                                ..default()
+                            },
+                            TextColor(TEXT_MUTED),
+                            Node {
+                                width: Val::Px(72.0),
+                                ..default()
+                            },
+                        ));
+                        for &diff in DifficultyLevel::all() {
+                            let tone = if settings.difficulty == diff {
+                                ButtonTone::Active
+                            } else {
+                                ButtonTone::Secondary
+                            };
+                            spawn_compact_button(
+                                row,
+                                difficulty_label(lang, diff),
+                                tone,
+                                CharSelectBtn::SetDifficulty(diff),
+                            );
+                        }
+                    });
+
                 panel.spawn((Node { flex_grow: 1.0, ..default() },));
 
-                spawn_styled_button(panel, "Start Race", ButtonTone::Primary, CharSelectBtn::StartRace);
+                spawn_styled_button(
+                    panel,
+                    tr(lang, "Start Race", "Mulai Balapan"),
+                    ButtonTone::Primary,
+                    CharSelectBtn::StartRace,
+                );
                 panel
                     .spawn(Node {
                         column_gap: Val::Px(8.0),
@@ -514,13 +738,13 @@ pub fn setup_character_select(
                     .with_children(|row| {
                         spawn_compact_button(
                             row,
-                            "Controls & Gamepad",
+                            tr(lang, "Controls & Gamepad", "Kontrol & Gamepad"),
                             ButtonTone::Secondary,
                             CharSelectBtn::OpenControls,
                         );
                         spawn_compact_button(
                             row,
-                            "Back",
+                            tr(lang, "Back", "Kembali"),
                             ButtonTone::Secondary,
                             CharSelectBtn::Back,
                         );
@@ -549,7 +773,8 @@ pub fn setup_character_select(
                     card.spawn((
                         TrackPreviewTitleText,
                         Text::new(format!(
-                            "Track Preview - {}",
+                            "{} - {}",
+                            tr(lang, "Track Preview", "Pratinjau Lintasan"),
                             custom_tracks.label_for(settings.selected_track)
                         )),
                         TextFont {
@@ -571,8 +796,11 @@ pub fn setup_character_select(
                     card.spawn((
                         TrackPreviewStatsText,
                         Text::new(format!(
-                            "Length: {:.0} m  |  Peak Elev: {:.1} m  |  Boosts: 4",
-                            entry.length_m, entry.max_elevation_m
+                            "{}: {:.0} m  |  {}: {:.1} m  |  Boosts: 4",
+                            tr(lang, "Length", "Panjang"),
+                            entry.length_m,
+                            tr(lang, "Peak Elev", "Elevasi"),
+                            entry.max_elevation_m
                         )),
                         TextFont {
                             font_size: 11.5,
@@ -583,6 +811,22 @@ pub fn setup_character_select(
                 });
             }
         });
+}
+
+fn commit_player_name(
+    settings: &mut RaceSettings,
+    custom: &mut CustomHumanConfig,
+    controls: &ControlSettings,
+) {
+    settings.name_editing = false;
+    let trimmed = settings.player_name.trim();
+    if trimmed.is_empty() {
+        settings.player_name = "Driver".to_string();
+    } else {
+        settings.player_name = trimmed.to_string();
+    }
+    custom.name = settings.player_name.clone();
+    save_profile(settings, custom, controls);
 }
 
 pub fn handle_character_select_actions(
@@ -602,11 +846,23 @@ pub fn handle_character_select_actions(
             continue;
         }
         match btn {
+            CharSelectBtn::ToggleEditName => {
+                settings.name_editing = !settings.name_editing;
+                if !settings.name_editing {
+                    commit_player_name(&mut settings, &mut custom, &controls);
+                }
+            }
             CharSelectBtn::PickCharacter(cid) => {
+                if settings.name_editing {
+                    commit_player_name(&mut settings, &mut custom, &controls);
+                }
                 settings.selected_character = *cid;
                 save_profile(&settings, &custom, &controls);
             }
             CharSelectBtn::UploadFacePhoto => {
+                if settings.name_editing {
+                    commit_player_name(&mut settings, &mut custom, &controls);
+                }
                 #[cfg(not(target_os = "android"))]
                 {
                     if let Some(path) = rfd::FileDialog::new()
@@ -637,18 +893,30 @@ pub fn handle_character_select_actions(
                 }
             }
             CharSelectBtn::OpenCustomizer => {
+                if settings.name_editing {
+                    commit_player_name(&mut settings, &mut custom, &controls);
+                }
                 settings.selected_character = CharacterId::CustomHuman;
                 next_state.set(AppState::Customizer);
             }
             CharSelectBtn::OpenControls => {
+                if settings.name_editing {
+                    commit_player_name(&mut settings, &mut custom, &controls);
+                }
                 return_state.0 = AppState::CharacterSelect;
                 next_state.set(AppState::ControlsSettings);
             }
             CharSelectBtn::PickTrack(tid) => {
+                if settings.name_editing {
+                    commit_player_name(&mut settings, &mut custom, &controls);
+                }
                 settings.selected_track = *tid;
                 save_profile(&settings, &custom, &controls);
             }
             CharSelectBtn::ImportOsmTrack => {
+                if settings.name_editing {
+                    commit_player_name(&mut settings, &mut custom, &controls);
+                }
                 #[cfg(not(target_os = "android"))]
                 {
                     if let Some(path) = rfd::FileDialog::new()
@@ -671,15 +939,78 @@ pub fn handle_character_select_actions(
                 }
             }
             CharSelectBtn::SetLaps(laps) => {
+                if settings.name_editing {
+                    commit_player_name(&mut settings, &mut custom, &controls);
+                }
                 settings.total_laps = *laps;
             }
+            CharSelectBtn::SetDifficulty(diff) => {
+                if settings.name_editing {
+                    commit_player_name(&mut settings, &mut custom, &controls);
+                }
+                settings.difficulty = *diff;
+                save_profile(&settings, &custom, &controls);
+            }
             CharSelectBtn::StartRace => {
+                if settings.name_editing {
+                    commit_player_name(&mut settings, &mut custom, &controls);
+                }
                 settings.is_lan_race = false;
                 next_state.set(AppState::Racing);
             }
             CharSelectBtn::Back => {
+                if settings.name_editing {
+                    commit_player_name(&mut settings, &mut custom, &controls);
+                }
                 next_state.set(AppState::MainMenu);
             }
+        }
+    }
+}
+
+pub fn handle_player_name_typing(
+    mut key_events: EventReader<KeyboardInput>,
+    mut settings: ResMut<RaceSettings>,
+    mut custom: ResMut<CustomHumanConfig>,
+    controls: Res<ControlSettings>,
+    mut next_state: ResMut<NextState<AppState>>,
+) {
+    if !settings.name_editing {
+        for ev in key_events.read() {
+            if ev.state == ButtonState::Pressed && ev.key_code == KeyCode::Escape {
+                next_state.set(AppState::MainMenu);
+                return;
+            }
+        }
+        return;
+    }
+
+    for ev in key_events.read() {
+        if ev.state != ButtonState::Pressed {
+            continue;
+        }
+        match &ev.logical_key {
+            Key::Backspace => {
+                settings.player_name.pop();
+            }
+            Key::Enter | Key::Escape => {
+                commit_player_name(&mut settings, &mut custom, &controls);
+            }
+            Key::Space => {
+                if settings.player_name.len() < 16 && !settings.player_name.is_empty() {
+                    settings.player_name.push(' ');
+                }
+            }
+            Key::Character(s) => {
+                for ch in s.chars() {
+                    if (ch.is_ascii_alphanumeric() || ch == '_' || ch == '-' || ch == ' ')
+                        && settings.player_name.len() < 16
+                    {
+                        settings.player_name.push(ch);
+                    }
+                }
+            }
+            _ => {}
         }
     }
 }
@@ -692,15 +1023,29 @@ pub fn update_character_select_labels(
     track_previews: Res<TrackPreviewStore>,
     mut btn_q: Query<(&CharSelectBtn, &mut ButtonTone, &mut BackgroundColor), With<Button>>,
     mut summary_q: Query<&mut Text, With<CharSummaryText>>,
+    mut name_q: Query<
+        &mut Text,
+        (
+            With<PlayerNameText>,
+            Without<CharSummaryText>,
+            Without<TrackPreviewTitleText>,
+            Without<TrackPreviewStatsText>,
+        ),
+    >,
     mut tp_title_q: Query<
         &mut Text,
-        (With<TrackPreviewTitleText>, Without<CharSummaryText>),
+        (
+            With<TrackPreviewTitleText>,
+            Without<CharSummaryText>,
+            Without<PlayerNameText>,
+        ),
     >,
     mut tp_stats_q: Query<
         &mut Text,
         (
             With<TrackPreviewStatsText>,
             Without<CharSummaryText>,
+            Without<PlayerNameText>,
             Without<TrackPreviewTitleText>,
         ),
     >,
@@ -712,6 +1057,8 @@ pub fn update_character_select_labels(
     track_container_q: Query<Entity, With<TrackButtonsContainer>>,
     children_q: Query<&Children>,
 ) {
+    let lang = settings.language;
+
     if face_store.is_changed() {
         for mut img in &mut face_q {
             img.image = face_store.local_texture.clone();
@@ -741,7 +1088,7 @@ pub fn update_character_select_labels(
                 }
                 spawn_compact_button(
                     row,
-                    "+ Import OSM / GPX",
+                    tr(lang, "+ Import OSM / GPX", "+ Impor OSM / GPX"),
                     ButtonTone::Secondary,
                     CharSelectBtn::ImportOsmTrack,
                 );
@@ -752,11 +1099,22 @@ pub fn update_character_select_labels(
     if !settings.is_changed() && !custom_tracks.is_changed() {
         return;
     }
+
+    if let Ok(mut t) = name_q.single_mut() {
+        **t = if settings.name_editing {
+            format!("{}|", settings.player_name)
+        } else {
+            settings.player_name.clone()
+        };
+    }
+
     for (btn, mut tone, mut bg) in &mut btn_q {
         let active = match btn {
             CharSelectBtn::PickCharacter(c) => *c == settings.selected_character,
             CharSelectBtn::PickTrack(t) => *t == settings.selected_track,
             CharSelectBtn::SetLaps(l) => *l == settings.total_laps,
+            CharSelectBtn::SetDifficulty(d) => *d == settings.difficulty,
+            CharSelectBtn::ToggleEditName => settings.name_editing,
             _ => continue,
         };
         *tone = if active {
@@ -777,7 +1135,7 @@ pub fn update_character_select_labels(
         } else {
             **text = format!(
                 "{} - {}",
-                settings.selected_character.tagline(),
+                character_desc(lang, settings.selected_character),
                 custom_tracks.subtitle_for(settings.selected_track)
             );
         }
@@ -789,14 +1147,18 @@ pub fn update_character_select_labels(
         }
         if let Ok(mut t) = tp_title_q.single_mut() {
             **t = format!(
-                "Track Preview - {}",
+                "{} - {}",
+                tr(lang, "Track Preview", "Pratinjau Lintasan"),
                 custom_tracks.label_for(settings.selected_track)
             );
         }
         if let Ok(mut t) = tp_stats_q.single_mut() {
             **t = format!(
-                "Length: {:.0} m  |  Peak Elev: {:.1} m  |  Boosts: 4",
-                entry.length_m, entry.max_elevation_m
+                "{}: {:.0} m  |  {}: {:.1} m  |  Boosts: 4",
+                tr(lang, "Length", "Panjang"),
+                entry.length_m,
+                tr(lang, "Peak Elev", "Elevasi"),
+                entry.max_elevation_m
             );
         }
     }

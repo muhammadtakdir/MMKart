@@ -27,8 +27,8 @@ use crate::ui::lobby::{
     handle_lobby_actions, handle_lobby_ip_typing, refresh_lobby_dynamic_lists, setup_lobby,
 };
 use crate::ui::menu::{
-    handle_character_select_actions, handle_main_menu_actions, setup_character_select,
-    setup_main_menu, update_character_select_labels,
+    handle_character_select_actions, handle_main_menu_actions, handle_player_name_typing,
+    setup_character_select, setup_main_menu, update_character_select_labels,
 };
 
 pub const BG_PANEL: Color = Color::srgba(0.08, 0.09, 0.11, 0.92);
@@ -81,6 +81,7 @@ impl Plugin for UiPlugin {
                 Update,
                 (
                     handle_character_select_actions,
+                    handle_player_name_typing,
                     update_character_select_labels,
                 )
                     .run_if(in_state(AppState::CharacterSelect)),

@@ -7,6 +7,7 @@ use crate::character::custom::{
 use crate::character::face_texture::FaceTextureStore;
 use crate::config::save_profile;
 use crate::controls::ControlSettings;
+use crate::i18n::tr;
 use crate::state::{AppState, CharacterId, MenuEntity, RaceSettings};
 use crate::ui::{
     spawn_compact_button, spawn_section_title, spawn_styled_button, ButtonTone, BG_CARD, BG_PANEL,
@@ -41,15 +42,18 @@ pub struct CustomizerStatusText;
 pub fn setup_customizer(
     mut commands: Commands,
     custom: Res<CustomHumanConfig>,
+    settings: Res<RaceSettings>,
     face_store: Res<FaceTextureStore>,
 ) {
+    let lang = settings.language;
+
     commands
         .spawn((
             MenuEntity,
             Node {
                 width: Val::Percent(100.0),
                 height: Val::Percent(100.0),
-                padding: UiRect::all(Val::Px(24.0)),
+                padding: UiRect::all(Val::Px(14.0)),
                 justify_content: JustifyContent::FlexStart,
                 align_items: AlignItems::Stretch,
                 ..default()
@@ -59,9 +63,9 @@ pub fn setup_customizer(
             root.spawn((
                 Node {
                     width: Val::Px(464.0),
-                    padding: UiRect::all(Val::Px(20.0)),
+                    padding: UiRect::all(Val::Px(14.0)),
                     flex_direction: FlexDirection::Column,
-                    row_gap: Val::Px(8.0),
+                    row_gap: Val::Px(6.0),
                     border: UiRect::all(Val::Px(1.0)),
                     ..default()
                 },
@@ -70,14 +74,28 @@ pub fn setup_customizer(
                 BorderRadius::all(Val::Px(12.0)),
             ))
             .with_children(|panel| {
-                panel.spawn((
-                    Text::new("Custom Cartoon Human"),
-                    TextFont {
-                        font_size: 22.0,
+                panel
+                    .spawn(Node {
+                        justify_content: JustifyContent::SpaceBetween,
+                        align_items: AlignItems::Center,
                         ..default()
-                    },
-                    TextColor(TEXT_PRIMARY),
-                ));
+                    })
+                    .with_children(|hdr| {
+                        hdr.spawn((
+                            Text::new(tr(lang, "Custom Cartoon Human", "Kartun Manusia Kustom")),
+                            TextFont {
+                                font_size: 20.0,
+                                ..default()
+                            },
+                            TextColor(TEXT_PRIMARY),
+                        ));
+                        spawn_compact_button(
+                            hdr,
+                            tr(lang, "Back (Esc)", "Kembali (Esc)"),
+                            ButtonTone::Primary,
+                            CustomizerBtn::Back,
+                        );
+                    });
 
                 // Face photo card
                 panel
@@ -116,9 +134,17 @@ pub fn setup_customizer(
                             col.spawn((
                                 CustomizerStatusText,
                                 Text::new(if face_store.local_source_bytes.is_some() {
-                                    "Custom face photo active"
+                                    tr(
+                                        lang,
+                                        "Custom face photo active",
+                                        "Foto wajah kustom aktif",
+                                    )
                                 } else {
-                                    "Drop PNG/JPG/WebP onto window or upload"
+                                    tr(
+                                        lang,
+                                        "Drop PNG/JPG/WebP onto window or upload",
+                                        "Seret PNG/JPG/WebP ke jendela atau unggah",
+                                    )
                                 }),
                                 TextFont {
                                     font_size: 12.0,
@@ -134,13 +160,13 @@ pub fn setup_customizer(
                             .with_children(|btns| {
                                 spawn_compact_button(
                                     btns,
-                                    "Upload Photo",
+                                    tr(lang, "Upload Photo", "Unggah Foto"),
                                     ButtonTone::Primary,
                                     CustomizerBtn::UploadFace,
                                 );
                                 spawn_compact_button(
                                     btns,
-                                    "Reset",
+                                    tr(lang, "Reset", "Reset"),
                                     ButtonTone::Secondary,
                                     CustomizerBtn::ResetFace,
                                 );
@@ -149,7 +175,7 @@ pub fn setup_customizer(
                     });
 
                 // Crop & Filter row
-                spawn_section_title(panel, "Face Framing & Style");
+                spawn_section_title(panel, tr(lang, "Face Framing & Style", "Posisi & Gaya Wajah"));
                 panel
                     .spawn(Node {
                         column_gap: Val::Px(6.0),
@@ -161,62 +187,66 @@ pub fn setup_customizer(
                     .with_children(|row| {
                         spawn_compact_button(row, "Zoom -", ButtonTone::Secondary, CustomizerBtn::ZoomOut);
                         spawn_compact_button(row, "Zoom +", ButtonTone::Secondary, CustomizerBtn::ZoomIn);
-                        spawn_compact_button(row, "Up", ButtonTone::Secondary, CustomizerBtn::OffsetUp);
-                        spawn_compact_button(row, "Down", ButtonTone::Secondary, CustomizerBtn::OffsetDown);
+                        spawn_compact_button(row, tr(lang, "Up", "Atas"), ButtonTone::Secondary, CustomizerBtn::OffsetUp);
+                        spawn_compact_button(row, tr(lang, "Down", "Bawah"), ButtonTone::Secondary, CustomizerBtn::OffsetDown);
                         spawn_compact_button(
                             row,
                             if custom.cartoonize_face {
-                                "Cartoon: On"
+                                tr(lang, "Cartoon: On", "Kartun: Ya")
                             } else {
-                                "Cartoon: Off"
+                                tr(lang, "Cartoon: Off", "Kartun: Tidak")
                             },
                             ButtonTone::Secondary,
                             CustomizerBtn::ToggleCartoonize,
                         );
                     });
 
-                spawn_section_title(panel, "Character & Kart");
+                spawn_section_title(panel, tr(lang, "Character & Kart", "Karakter & Kart"));
                 spawn_styled_button(
                     panel,
-                    &format!("Hair Style: {}", custom.hair_style.label()),
+                    &format!("{}: {}", tr(lang, "Hair Style", "Gaya Rambut"), custom.hair_style.label()),
                     ButtonTone::Secondary,
                     CustomizerBtn::CycleHair,
                 );
                 spawn_styled_button(
                     panel,
-                    &format!("Hair Color: {}", preset_name(custom.hair_color, HAIR_PRESETS)),
+                    &format!("{}: {}", tr(lang, "Hair Color", "Warna Rambut"), preset_name(custom.hair_color, HAIR_PRESETS)),
                     ButtonTone::Secondary,
                     CustomizerBtn::CycleHairColor,
                 );
                 spawn_styled_button(
                     panel,
-                    &format!("Skin Tone: {}", preset_name(custom.skin_tone, SKIN_PRESETS)),
+                    &format!("{}: {}", tr(lang, "Skin Tone", "Warna Kulit"), preset_name(custom.skin_tone, SKIN_PRESETS)),
                     ButtonTone::Secondary,
                     CustomizerBtn::CycleSkin,
                 );
                 spawn_styled_button(
                     panel,
-                    &format!("Suit Color: {}", preset_name(custom.outfit_color, OUTFIT_PRESETS)),
+                    &format!("{}: {}", tr(lang, "Suit Color", "Warna Baju"), preset_name(custom.outfit_color, OUTFIT_PRESETS)),
                     ButtonTone::Secondary,
                     CustomizerBtn::CycleOutfit,
                 );
                 spawn_styled_button(
                     panel,
-                    &format!("Accessory: {}", custom.accessory.label()),
+                    &format!("{}: {}", tr(lang, "Accessory", "Aksesoris"), custom.accessory.label()),
                     ButtonTone::Secondary,
                     CustomizerBtn::CycleAccessory,
                 );
                 spawn_styled_button(
                     panel,
-                    &format!("Kart Color: {}", preset_name(custom.kart_color, KART_PRESETS)),
+                    &format!("{}: {}", tr(lang, "Kart Color", "Warna Kart"), preset_name(custom.kart_color, KART_PRESETS)),
                     ButtonTone::Secondary,
                     CustomizerBtn::CycleKartColor,
                 );
 
                 panel.spawn((
-                    Text::new("Photo is cropped into an oval mask and shared on LAN"),
+                    Text::new(tr(
+                        lang,
+                        "Photo is cropped into an oval mask and shared on LAN",
+                        "Foto dipotong oval dan dibagikan otomatis di LAN",
+                    )),
                     TextFont {
-                        font_size: 12.0,
+                        font_size: 11.5,
                         ..default()
                     },
                     TextColor(TEXT_MUTED),
@@ -232,13 +262,13 @@ pub fn setup_customizer(
                     .with_children(|row| {
                         spawn_compact_button(
                             row,
-                            "Race Now",
+                            tr(lang, "Race Now", "Mulai Balapan"),
                             ButtonTone::Primary,
                             CustomizerBtn::SaveAndRace,
                         );
                         spawn_compact_button(
                             row,
-                            "Back",
+                            tr(lang, "Back", "Kembali"),
                             ButtonTone::Secondary,
                             CustomizerBtn::Back,
                         );
@@ -248,6 +278,7 @@ pub fn setup_customizer(
 }
 
 pub fn handle_customizer_actions(
+    keys: Res<ButtonInput<KeyCode>>,
     interaction_q: Query<(&Interaction, &CustomizerBtn), (Changed<Interaction>, With<Button>)>,
     mut custom: ResMut<CustomHumanConfig>,
     mut settings: ResMut<RaceSettings>,
@@ -256,6 +287,12 @@ pub fn handle_customizer_actions(
     mut images: ResMut<Assets<Image>>,
     mut next_state: ResMut<NextState<AppState>>,
 ) {
+    if keys.just_pressed(KeyCode::Escape) {
+        save_profile(&settings, &custom, &controls);
+        next_state.set(AppState::MainMenu);
+        return;
+    }
+
     let mut needs_face_reprocess = false;
 
     for (interaction, btn) in &interaction_q {
@@ -372,15 +409,17 @@ pub fn handle_customizer_actions(
 
 pub fn update_customizer_labels(
     custom: Res<CustomHumanConfig>,
+    settings: Res<RaceSettings>,
     face_store: Res<FaceTextureStore>,
     btn_q: Query<(&CustomizerBtn, &Children), With<Button>>,
     mut text_q: Query<&mut Text, Without<CustomizerStatusText>>,
     mut preview_q: Query<&mut ImageNode, With<FacePreviewImage>>,
     mut status_q: Query<&mut Text, With<CustomizerStatusText>>,
 ) {
-    if !custom.is_changed() && !face_store.is_changed() {
+    if !custom.is_changed() && !face_store.is_changed() && !settings.is_changed() {
         return;
     }
+    let lang = settings.language;
 
     for mut img in &mut preview_q {
         img.image = face_store.local_texture.clone();
@@ -390,37 +429,59 @@ pub fn update_customizer_labels(
         if let Some(ref err) = face_store.last_error {
             **status = err.clone();
         } else if face_store.local_source_bytes.is_some() {
-            **status = format!("Custom face active (zoom {:.2}x)", custom.face_zoom);
+            **status = format!(
+                "{} (zoom {:.2}x)",
+                tr(lang, "Custom face active", "Foto wajah aktif"),
+                custom.face_zoom
+            );
         } else {
-            **status = "Drop PNG/JPG/WebP onto window or upload".to_string();
+            **status = tr(
+                lang,
+                "Drop PNG/JPG/WebP onto window or upload",
+                "Seret PNG/JPG/WebP ke jendela atau unggah",
+            )
+            .to_string();
         }
     }
 
     for (btn, children) in &btn_q {
         let new_label = match btn {
-            CustomizerBtn::ToggleCartoonize => Some(if custom.cartoonize_face {
-                "Cartoon: On".to_string()
-            } else {
-                "Cartoon: Off".to_string()
-            }),
-            CustomizerBtn::CycleHair => Some(format!("Hair Style: {}", custom.hair_style.label())),
+            CustomizerBtn::ToggleCartoonize => Some(
+                if custom.cartoonize_face {
+                    tr(lang, "Cartoon: On", "Kartun: Ya")
+                } else {
+                    tr(lang, "Cartoon: Off", "Kartun: Tidak")
+                }
+                .to_string(),
+            ),
+            CustomizerBtn::CycleHair => Some(format!(
+                "{}: {}",
+                tr(lang, "Hair Style", "Gaya Rambut"),
+                custom.hair_style.label()
+            )),
             CustomizerBtn::CycleHairColor => Some(format!(
-                "Hair Color: {}",
+                "{}: {}",
+                tr(lang, "Hair Color", "Warna Rambut"),
                 preset_name(custom.hair_color, HAIR_PRESETS)
             )),
             CustomizerBtn::CycleSkin => Some(format!(
-                "Skin Tone: {}",
+                "{}: {}",
+                tr(lang, "Skin Tone", "Warna Kulit"),
                 preset_name(custom.skin_tone, SKIN_PRESETS)
             )),
             CustomizerBtn::CycleOutfit => Some(format!(
-                "Suit Color: {}",
+                "{}: {}",
+                tr(lang, "Suit Color", "Warna Baju"),
                 preset_name(custom.outfit_color, OUTFIT_PRESETS)
             )),
-            CustomizerBtn::CycleAccessory => {
-                Some(format!("Accessory: {}", custom.accessory.label()))
-            }
+            CustomizerBtn::CycleAccessory => Some(format!(
+                "{}: {}",
+                tr(lang, "Accessory", "Aksesoris"),
+                custom.accessory.label()
+            )),
             CustomizerBtn::CycleKartColor => Some(format!(
-                "Kart Color: {}",
+                "{}: {}",
+                tr(lang, "Kart Color", "Warna Kart"),
                 preset_name(custom.kart_color, KART_PRESETS)
             )),
             _ => None,

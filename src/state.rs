@@ -136,6 +136,78 @@ impl CameraMode {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+pub enum DifficultyLevel {
+    Beginner,
+    #[default]
+    Intermediate,
+    Expert,
+}
+
+impl DifficultyLevel {
+    pub fn all() -> &'static [DifficultyLevel] {
+        &[
+            DifficultyLevel::Beginner,
+            DifficultyLevel::Intermediate,
+            DifficultyLevel::Expert,
+        ]
+    }
+
+    pub fn ai_speed_multiplier(self) -> f32 {
+        match self {
+            DifficultyLevel::Beginner => 0.78,
+            DifficultyLevel::Intermediate => 0.94,
+            DifficultyLevel::Expert => 1.04,
+        }
+    }
+
+    pub fn ai_throttle_base(self) -> f32 {
+        match self {
+            DifficultyLevel::Beginner => 0.68,
+            DifficultyLevel::Intermediate => 0.86,
+            DifficultyLevel::Expert => 0.96,
+        }
+    }
+
+    pub fn ai_item_interval_secs(self) -> f32 {
+        match self {
+            DifficultyLevel::Beginner => 6.0,
+            DifficultyLevel::Intermediate => 3.5,
+            DifficultyLevel::Expert => 1.8,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+pub enum Language {
+    #[default]
+    English,
+    Indonesian,
+}
+
+impl Language {
+    pub fn toggle(self) -> Self {
+        match self {
+            Language::English => Language::Indonesian,
+            Language::Indonesian => Language::English,
+        }
+    }
+
+    pub fn code_label(self) -> &'static str {
+        match self {
+            Language::English => "EN",
+            Language::Indonesian => "ID",
+        }
+    }
+
+    pub fn display_name(self) -> &'static str {
+        match self {
+            Language::English => "English",
+            Language::Indonesian => "Indonesia",
+        }
+    }
+}
+
 #[derive(Resource, Debug, Clone)]
 pub struct RaceSettings {
     pub player_name: String,
@@ -145,6 +217,9 @@ pub struct RaceSettings {
     pub total_laps: u8,
     pub touch_controls: bool,
     pub camera_mode: CameraMode,
+    pub difficulty: DifficultyLevel,
+    pub language: Language,
+    pub name_editing: bool,
     pub is_lan_race: bool,
 }
 
@@ -158,6 +233,9 @@ impl Default for RaceSettings {
             total_laps: 3,
             touch_controls: cfg!(target_os = "android"),
             camera_mode: CameraMode::ThirdPerson,
+            difficulty: DifficultyLevel::default(),
+            language: Language::default(),
+            name_editing: false,
             is_lan_race: false,
         }
     }

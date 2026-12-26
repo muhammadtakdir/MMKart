@@ -1,6 +1,7 @@
 pub mod character;
 pub mod config;
 pub mod controls;
+pub mod i18n;
 pub mod kart;
 pub mod network;
 pub mod state;
@@ -34,6 +35,8 @@ pub fn run_app() {
         selected_track: profile.selected_track,
         selected_character: profile.selected_character,
         touch_controls: profile.touch_controls,
+        difficulty: profile.difficulty,
+        language: profile.language,
         ..default()
     };
 

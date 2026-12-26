@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::character::custom::CustomHumanConfig;
 use crate::controls::ControlSettings;
-use crate::state::{CharacterId, RaceSettings, TrackId};
+use crate::state::{CharacterId, DifficultyLevel, Language, RaceSettings, TrackId};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SavedProfile {
@@ -15,6 +15,10 @@ pub struct SavedProfile {
     pub custom_human: CustomHumanConfig,
     #[serde(default)]
     pub controls: ControlSettings,
+    #[serde(default)]
+    pub difficulty: DifficultyLevel,
+    #[serde(default)]
+    pub language: Language,
 }
 
 impl Default for SavedProfile {
@@ -26,6 +30,8 @@ impl Default for SavedProfile {
             touch_controls: cfg!(target_os = "android"),
             custom_human: CustomHumanConfig::default(),
             controls: ControlSettings::default(),
+            difficulty: DifficultyLevel::default(),
+            language: Language::default(),
         }
     }
 }
@@ -54,6 +60,8 @@ pub fn save_profile(
         touch_controls: settings.touch_controls,
         custom_human: custom.clone(),
         controls: controls.clone(),
+        difficulty: settings.difficulty,
+        language: settings.language,
     };
     if let Ok(json) = serde_json::to_string_pretty(&profile) {
         let _ = std::fs::write(profile_path(), json);

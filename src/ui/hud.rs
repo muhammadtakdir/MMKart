@@ -1,5 +1,6 @@
 use bevy::prelude::*;
 
+use crate::i18n::{camera_label, item_label, tr};
 use crate::kart::{Kart, LocalPlayerKart, RaceClock, TouchInputState};
 use crate::network::LanSession;
 use crate::state::{AppState, MenuEntity, RaceEntity, RaceResults, RaceSettings};
@@ -58,6 +59,8 @@ pub enum FinishBtn {
 }
 
 pub fn setup_hud(mut commands: Commands, settings: Res<RaceSettings>) {
+    let lang = settings.language;
+
     commands
         .spawn((
             RaceEntity,
@@ -105,7 +108,7 @@ pub fn setup_hud(mut commands: Commands, settings: Res<RaceSettings>) {
                     ));
                     card.spawn((
                         HudLapText,
-                        Text::new(format!("Lap 1 / {}", settings.total_laps)),
+                        Text::new(format!("{} 1 / {}", tr(lang, "Lap", "Putaran"), settings.total_laps)),
                         TextFont {
                             font_size: 15.0,
                             ..default()
@@ -145,7 +148,7 @@ pub fn setup_hud(mut commands: Commands, settings: Res<RaceSettings>) {
                         .with_children(|b| {
                             b.spawn((
                                 HudCameraLabel,
-                                Text::new(settings.camera_mode.label()),
+                                Text::new(camera_label(lang, settings.camera_mode)),
                                 TextFont {
                                     font_size: 13.0,
                                     ..default()
@@ -189,7 +192,7 @@ pub fn setup_hud(mut commands: Commands, settings: Res<RaceSettings>) {
                         .with_children(|box_node| {
                             box_node.spawn((
                                 HudItemText,
-                                Text::new("NO ITEM"),
+                                Text::new(tr(lang, "NO ITEM", "KOSONG")),
                                 TextFont {
                                     font_size: 15.0,
                                     ..default()
@@ -207,7 +210,7 @@ pub fn setup_hud(mut commands: Commands, settings: Res<RaceSettings>) {
                         .with_children(|btns| {
                             spawn_compact_button(
                                 btns,
-                                "View [V]",
+                                tr(lang, "View [V]", "Kamera [V]"),
                                 ButtonTone::Secondary,
                                 HudBtn::ToggleCamera,
                             );
@@ -237,8 +240,8 @@ pub fn setup_hud(mut commands: Commands, settings: Res<RaceSettings>) {
                             ..default()
                         })
                         .with_children(|pad| {
-                            spawn_touch_pad(pad, "LEFT", TouchControlBtn::Left, false);
-                            spawn_touch_pad(pad, "RIGHT", TouchControlBtn::Right, false);
+                            spawn_touch_pad(pad, tr(lang, "LEFT", "KIRI"), TouchControlBtn::Left, false);
+                            spawn_touch_pad(pad, tr(lang, "RIGHT", "KANAN"), TouchControlBtn::Right, false);
                         });
                 } else {
                     bottom
@@ -254,7 +257,11 @@ pub fn setup_hud(mut commands: Commands, settings: Res<RaceSettings>) {
                         ))
                         .with_children(|hint| {
                             hint.spawn((
-                                Text::new("WASD Drive  |  Shift Drift  |  E Item  |  V Cockpit  |  B Rear"),
+                                Text::new(tr(
+                                    lang,
+                                    "WASD Drive  |  Shift Drift  |  E Item  |  V Cockpit  |  B Rear",
+                                    "WASD Jalan  |  Shift Drift  |  E Item  |  V Kokpit  |  B Belakang",
+                                )),
                                 TextFont {
                                     font_size: 12.0,
                                     ..default()
@@ -331,7 +338,7 @@ pub fn setup_hud(mut commands: Commands, settings: Res<RaceSettings>) {
                                 .with_children(|pad| {
                                     spawn_touch_pad(pad, "ITEM", TouchControlBtn::Item, false);
                                     spawn_touch_pad(pad, "DRIFT", TouchControlBtn::Drift, false);
-                                    spawn_touch_pad(pad, "BRAKE", TouchControlBtn::Brake, false);
+                                    spawn_touch_pad(pad, tr(lang, "BRAKE", "REM"), TouchControlBtn::Brake, false);
                                     spawn_touch_pad(pad, "GAS", TouchControlBtn::Gas, true);
                                 });
                         }
@@ -449,11 +456,18 @@ pub fn update_hud(
         .unwrap_or(1);
     let total = race_clock.standings.len().max(1);
 
+    let lang = settings.language;
+
     if let Ok(mut t) = pos_q.single_mut() {
         **t = format!("POS {} / {}", pos, total);
     }
     if let Ok(mut t) = lap_q.single_mut() {
-        **t = format!("Lap {} / {}", kart.lap.min(settings.total_laps), settings.total_laps);
+        **t = format!(
+            "{} {} / {}",
+            tr(lang, "Lap", "Putaran"),
+            kart.lap.min(settings.total_laps),
+            settings.total_laps
+        );
     }
     if let Ok(mut t) = time_q.single_mut() {
         let mins = (race_clock.race_time / 60.0).floor() as u32;
@@ -467,21 +481,25 @@ pub fn update_hud(
     if let Ok(mut t) = cd_q.single_mut() {
         if !race_clock.started {
             let n = race_clock.countdown.ceil() as i32;
-            **t = if n > 0 { format!("{n}") } else { "GO".into() };
+            **t = if n > 0 {
+                format!("{n}")
+            } else {
+                tr(lang, "GO", "GAS!").into()
+            };
         } else if race_clock.race_time < 0.85 {
-            **t = "GO".to_string();
+            **t = tr(lang, "GO", "GAS!").to_string();
         } else {
             **t = String::new();
         }
     }
     if let Ok(mut t) = cam_q.single_mut() {
-        **t = settings.camera_mode.label().to_string();
+        **t = camera_label(lang, settings.camera_mode).to_string();
     }
     if let Ok(mut t) = item_q.single_mut() {
         **t = kart
             .held_item
-            .map(|i| i.label().to_string())
-            .unwrap_or_else(|| "NO ITEM".to_string());
+            .map(|i| item_label(lang, i).to_string())
+            .unwrap_or_else(|| tr(lang, "NO ITEM", "KOSONG").to_string());
     }
     if let Ok(mut node) = drift_q.single_mut() {
         let pct = if kart.boost_timer > 0.0 {
@@ -547,7 +565,13 @@ pub fn update_touch_controls(
     }
 }
 
-pub fn setup_finish_overlay(mut commands: Commands, results: Res<RaceResults>) {
+pub fn setup_finish_overlay(
+    mut commands: Commands,
+    results: Res<RaceResults>,
+    settings: Res<RaceSettings>,
+) {
+    let lang = settings.language;
+
     commands
         .spawn((
             MenuEntity,
@@ -576,7 +600,7 @@ pub fn setup_finish_overlay(mut commands: Commands, results: Res<RaceResults>) {
             ))
             .with_children(|card| {
                 card.spawn((
-                    Text::new(format!("Finish - {}", results.track.label())),
+                    Text::new(format!("{} - {}", tr(lang, "Finish", "Finis"), results.track.label())),
                     TextFont {
                         font_size: 26.0,
                         ..default()
@@ -592,7 +616,7 @@ pub fn setup_finish_overlay(mut commands: Commands, results: Res<RaceResults>) {
                             let s = t % 60.0;
                             format!("{m:02}:{s:05.2}")
                         })
-                        .unwrap_or_else(|| "Racing".to_string());
+                        .unwrap_or_else(|| tr(lang, "Racing", "Masih Balap").to_string());
 
                     let bg = if entry.is_local {
                         Color::srgba(0.88, 0.23, 0.21, 0.20)
@@ -645,13 +669,13 @@ pub fn setup_finish_overlay(mut commands: Commands, results: Res<RaceResults>) {
                 .with_children(|btns| {
                     spawn_compact_button(
                         btns,
-                        "Race Again",
+                        tr(lang, "Race Again", "Balapan Lagi"),
                         ButtonTone::Primary,
                         FinishBtn::RaceAgain,
                     );
                     spawn_compact_button(
                         btns,
-                        "Main Menu",
+                        tr(lang, "Main Menu", "Menu Utama"),
                         ButtonTone::Secondary,
                         FinishBtn::MainMenu,
                     );
