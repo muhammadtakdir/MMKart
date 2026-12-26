@@ -48,6 +48,7 @@ Open a Visual Studio Developer Command Prompt (or ensure MSVC `link.exe` is in `
 ```bash
 cargo run --release
 ```
+*(MMKart defaults to DirectX 12 (`DX12`) on Windows to avoid dual-GPU Vulkan enumeration hangs. You can override the GPU or backend with `WGPU_POWER_PREF=low`—for example to prefer Intel UHD integrated graphics—or `WGPU_BACKEND=vulkan`.)*
 
 ### Linux / Ubuntu
 Install Bevy system dependencies first:

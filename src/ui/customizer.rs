@@ -372,9 +372,9 @@ pub fn update_customizer_labels(
     custom: Res<CustomHumanConfig>,
     face_store: Res<FaceTextureStore>,
     btn_q: Query<(&CustomizerBtn, &Children), With<Button>>,
-    mut text_q: Query<&mut Text>,
+    mut text_q: Query<&mut Text, Without<CustomizerStatusText>>,
     mut preview_q: Query<&mut ImageNode, With<FacePreviewImage>>,
-    mut status_q: Query<&mut Text, (With<CustomizerStatusText>, Without<CustomizerBtn>)>,
+    mut status_q: Query<&mut Text, With<CustomizerStatusText>>,
 ) {
     if !custom.is_changed() && !face_store.is_changed() {
         return;

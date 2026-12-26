@@ -217,3 +217,21 @@ pub fn spawn_section_title(parent: &mut ChildSpawnerCommands, title: &str) {
         },
     ));
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ui_update_systems_have_no_query_conflicts() {
+        let mut world = World::new();
+        let mut schedule = Schedule::default();
+        schedule.add_systems((
+            update_customizer_labels,
+            refresh_lobby_dynamic_lists,
+            update_hud,
+            update_character_select_labels,
+        ));
+        schedule.initialize(&mut world).expect("UI systems should have disjoint queries");
+    }
+}
