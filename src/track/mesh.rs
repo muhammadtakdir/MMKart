@@ -1,3 +1,6 @@
+use std::collections::HashMap;
+use std::path::Path;
+
 use bevy::asset::RenderAssetUsages;
 use bevy::prelude::*;
 use bevy::render::mesh::{Indices, PrimitiveTopology};
@@ -15,7 +18,100 @@ const FACADE_H: u32 = 256;
 #[derive(Resource, Default)]
 pub struct BuildingFacadeStore {
     pub front_textures: Vec<Handle<Image>>,
+    pub left_textures: Vec<Handle<Image>>,
+    pub right_textures: Vec<Handle<Image>>,
     pub side_textures: Vec<Handle<Image>>,
+    pub by_path: HashMap<String, Handle<Image>>,
+}
+
+impl BuildingFacadeStore {
+    pub fn load_cached_image(
+        &mut self,
+        images: &mut Assets<Image>,
+        path_str: &str,
+    ) -> Option<Handle<Image>> {
+        let key = path_str.replace('\\', "/");
+        if let Some(existing) = self.by_path.get(&key) {
+            return Some(existing.clone());
+        }
+        let path = Path::new(&key);
+        let bytes = std::fs::read(path).ok()?;
+        let decoded = image::load_from_memory(&bytes).ok()?;
+        let resized = decoded
+            .resize_exact(512, 512, FilterType::Triangle)
+            .to_rgba8();
+        let tex = images.add(Image::new(
+            Extent3d {
+                width: 512,
+                height: 512,
+                depth_or_array_layers: 1,
+            },
+            TextureDimension::D2,
+            resized.as_raw().clone(),
+            TextureFormat::Rgba8UnormSrgb,
+            RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
+        ));
+        self.by_path.insert(key, tex.clone());
+        Some(tex)
+    }
+
+    pub fn load_dir_buckets(
+        &mut self,
+        images: &mut Assets<Image>,
+        dir: &Path,
+    ) -> (
+        Vec<Handle<Image>>,
+        Vec<Handle<Image>>,
+        Vec<Handle<Image>>,
+        Vec<Handle<Image>>,
+    ) {
+        let mut left = Vec::new();
+        let mut right = Vec::new();
+        let mut generic = Vec::new();
+        let mut side_ads = Vec::new();
+
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return (left, right, generic, side_ads);
+        };
+        let mut paths: Vec<std::path::PathBuf> = entries
+            .filter_map(|e| e.ok().map(|d| d.path()))
+            .filter(|p| {
+                p.is_file()
+                    && p.extension()
+                        .and_then(|s| s.to_str())
+                        .map(|ext| {
+                            matches!(
+                                ext.to_ascii_lowercase().as_str(),
+                                "png" | "jpg" | "jpeg" | "webp"
+                            )
+                        })
+                        .unwrap_or(false)
+            })
+            .collect();
+        paths.sort();
+
+        for path in paths.into_iter().take(64) {
+            let path_str = path.to_string_lossy().to_string();
+            let Some(tex) = self.load_cached_image(images, &path_str) else {
+                continue;
+            };
+            let stem = path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            if stem.starts_with("side_") || stem.starts_with("ad_") {
+                side_ads.push(tex);
+            } else if stem.ends_with("_left") {
+                left.push(tex);
+            } else if stem.ends_with("_right") {
+                right.push(tex);
+            } else {
+                generic.push(tex);
+            }
+        }
+        (left, right, generic, side_ads)
+    }
 }
 
 pub fn init_building_facades(
@@ -23,60 +119,21 @@ pub fn init_building_facades(
     mut store: ResMut<BuildingFacadeStore>,
 ) {
     store.front_textures.clear();
+    store.left_textures.clear();
+    store.right_textures.clear();
     store.side_textures.clear();
 
-    let dir = std::path::Path::new("assets/buildings");
-    if let Ok(entries) = std::fs::read_dir(dir) {
-        let mut paths: Vec<std::path::PathBuf> = entries
-            .filter_map(|e| e.ok().map(|d| d.path()))
-            .filter(|p| {
-                p.extension()
-                    .and_then(|s| s.to_str())
-                    .map(|ext| {
-                        matches!(
-                            ext.to_ascii_lowercase().as_str(),
-                            "png" | "jpg" | "jpeg" | "webp"
-                        )
-                    })
-                    .unwrap_or(false)
-            })
-            .collect();
-        paths.sort();
+    let (left, right, generic, side_ads) =
+        store.load_dir_buckets(&mut images, Path::new("assets/buildings"));
+    store.left_textures = left;
+    store.right_textures = right;
+    store.front_textures = generic;
+    store.side_textures = side_ads;
 
-        for path in paths.into_iter().take(24) {
-            let Ok(bytes) = std::fs::read(&path) else {
-                continue;
-            };
-            let Ok(decoded) = image::load_from_memory(&bytes) else {
-                continue;
-            };
-            let resized = decoded.resize_exact(512, 512, FilterType::Triangle).to_rgba8();
-            let tex = images.add(Image::new(
-                Extent3d {
-                    width: 512,
-                    height: 512,
-                    depth_or_array_layers: 1,
-                },
-                TextureDimension::D2,
-                resized.as_raw().clone(),
-                TextureFormat::Rgba8UnormSrgb,
-                RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
-            ));
-
-            let fname = path
-                .file_name()
-                .and_then(|s| s.to_str())
-                .unwrap_or("")
-                .to_ascii_lowercase();
-            if fname.starts_with("side_") || fname.starts_with("ad_") {
-                store.side_textures.push(tex);
-            } else {
-                store.front_textures.push(tex);
-            }
-        }
-    }
-
-    if store.front_textures.is_empty() {
+    if store.front_textures.is_empty()
+        && store.left_textures.is_empty()
+        && store.right_textures.is_empty()
+    {
         for variant in 0..3 {
             let rgba = render_procedural_building_facade_rgba(variant);
             let tex = images.add(Image::new(
@@ -479,16 +536,19 @@ pub fn build_road_and_curb_meshes(spline: &TrackSpline, theme: CustomTrackTheme)
     (road_mesh, curb_mesh, ground_mesh)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn spawn_track_environment(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
+    images: &mut Assets<Image>,
     anim: &mut BoostPadAnim,
     spline: &TrackSpline,
     theme: CustomTrackTheme,
     weather: WeatherKind,
     buildings: &[TrackBuilding],
-    facades: &BuildingFacadeStore,
+    facades: &mut BuildingFacadeStore,
+    facade_dir: Option<&str>,
     banner_store: &SponsorBannerStore,
 ) {
     spawn_track_road_and_gantry(commands, meshes, materials, spline, theme);
@@ -497,10 +557,12 @@ pub fn spawn_track_environment(
         commands,
         meshes,
         materials,
+        images,
         spline,
         theme,
         buildings,
         facades,
+        facade_dir,
         banner_store,
     );
 }
@@ -798,14 +860,17 @@ pub fn spawn_track_guardrails_and_pads(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn spawn_scenery_props(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
+    images: &mut Assets<Image>,
     spline: &TrackSpline,
     theme: CustomTrackTheme,
     buildings: &[TrackBuilding],
-    facades: &BuildingFacadeStore,
+    facades: &mut BuildingFacadeStore,
+    facade_dir: Option<&str>,
     banner_store: &SponsorBannerStore,
 ) {
     match theme {
@@ -937,37 +1002,43 @@ pub fn spawn_scenery_props(
                 ..default()
             });
 
-            let front_mats: Vec<Handle<StandardMaterial>> = facades
-                .front_textures
-                .iter()
-                .map(|tex| {
-                    materials.add(StandardMaterial {
-                        base_color: Color::WHITE,
-                        base_color_texture: Some(tex.clone()),
-                        perceptual_roughness: 0.72,
-                        ..default()
-                    })
-                })
-                .collect();
-
-            let side_tex_source: &[Handle<Image>] = if !facades.side_textures.is_empty() {
-                &facades.side_textures
+            let (dir_left, dir_right, dir_front, dir_side) = if let Some(dir) = facade_dir {
+                facades.load_dir_buckets(images, Path::new(dir))
             } else {
-                &banner_store.textures
+                (Vec::new(), Vec::new(), Vec::new(), Vec::new())
             };
-            let side_mats: Vec<Handle<StandardMaterial>> = side_tex_source
-                .iter()
-                .map(|tex| {
-                    materials.add(StandardMaterial {
-                        base_color: Color::WHITE,
-                        base_color_texture: Some(tex.clone()),
-                        emissive: LinearRgba::rgb(0.08, 0.08, 0.08),
-                        emissive_texture: Some(tex.clone()),
-                        perceptual_roughness: 0.45,
-                        ..default()
-                    })
-                })
-                .collect();
+
+            let front_pool: Vec<Handle<Image>> = if !dir_front.is_empty() {
+                dir_front
+            } else {
+                facades.front_textures.clone()
+            };
+            let left_pool: Vec<Handle<Image>> = if !dir_left.is_empty() {
+                dir_left
+            } else if !facades.left_textures.is_empty() {
+                facades.left_textures.clone()
+            } else {
+                front_pool.clone()
+            };
+            let right_pool: Vec<Handle<Image>> = if !dir_right.is_empty() {
+                dir_right
+            } else if !facades.right_textures.is_empty() {
+                facades.right_textures.clone()
+            } else {
+                front_pool.clone()
+            };
+            let side_tex_source: Vec<Handle<Image>> = if !dir_side.is_empty() {
+                dir_side
+            } else if !facades.side_textures.is_empty() {
+                facades.side_textures.clone()
+            } else {
+                banner_store.textures.clone()
+            };
+
+            let mut front_mat_cache: HashMap<AssetId<Image>, Handle<StandardMaterial>> =
+                HashMap::new();
+            let mut side_mat_cache: HashMap<AssetId<Image>, Handle<StandardMaterial>> =
+                HashMap::new();
 
             let rot_pos_x = Quat::from_rotation_y(std::f32::consts::FRAC_PI_2)
                 * Quat::from_rotation_x(std::f32::consts::FRAC_PI_2);
@@ -977,16 +1048,72 @@ pub fn spawn_scenery_props(
             let rot_neg_z = Quat::from_rotation_y(std::f32::consts::PI)
                 * Quat::from_rotation_x(std::f32::consts::FRAC_PI_2);
 
+            let mut left_idx = 0usize;
+            let mut right_idx = 0usize;
+
             for (idx, b) in buildings.iter().enumerate() {
                 let mat = bldg_mats[idx % bldg_mats.len()].clone();
-                let front_mat = front_mats
-                    .get(idx % front_mats.len().max(1))
-                    .cloned();
-                let side_mat = if side_mats.is_empty() {
-                    None
-                } else {
-                    Some(side_mats[idx % side_mats.len()].clone())
-                };
+
+                // Priority: exact per-building 360 photo -> side-specific _left/_right pool -> generic front pool
+                let chosen_front_tex = b
+                    .facade_image
+                    .as_deref()
+                    .and_then(|p| facades.load_cached_image(images, p))
+                    .or_else(|| {
+                        if b.side < -0.1 && !left_pool.is_empty() {
+                            let t = left_pool[left_idx % left_pool.len()].clone();
+                            left_idx += 1;
+                            Some(t)
+                        } else if b.side > 0.1 && !right_pool.is_empty() {
+                            let t = right_pool[right_idx % right_pool.len()].clone();
+                            right_idx += 1;
+                            Some(t)
+                        } else if !front_pool.is_empty() {
+                            Some(front_pool[idx % front_pool.len()].clone())
+                        } else {
+                            None
+                        }
+                    });
+                let front_mat = chosen_front_tex.as_ref().map(|tex| {
+                    front_mat_cache
+                        .entry(tex.id())
+                        .or_insert_with(|| {
+                            materials.add(StandardMaterial {
+                                base_color: Color::WHITE,
+                                base_color_texture: Some(tex.clone()),
+                                perceptual_roughness: 0.72,
+                                ..default()
+                            })
+                        })
+                        .clone()
+                });
+
+                let chosen_side_tex = b
+                    .side_image
+                    .as_deref()
+                    .and_then(|p| facades.load_cached_image(images, p))
+                    .or_else(|| {
+                        if side_tex_source.is_empty() {
+                            None
+                        } else {
+                            Some(side_tex_source[idx % side_tex_source.len()].clone())
+                        }
+                    });
+                let side_mat = chosen_side_tex.as_ref().map(|tex| {
+                    side_mat_cache
+                        .entry(tex.id())
+                        .or_insert_with(|| {
+                            materials.add(StandardMaterial {
+                                base_color: Color::WHITE,
+                                base_color_texture: Some(tex.clone()),
+                                emissive: LinearRgba::rgb(0.08, 0.08, 0.08),
+                                emissive_texture: Some(tex.clone()),
+                                perceptual_roughness: 0.45,
+                                ..default()
+                            })
+                        })
+                        .clone()
+                });
 
                 commands
                     .spawn((
@@ -1008,23 +1135,27 @@ pub fn spawn_scenery_props(
                                 .with_scale(Vec3::new(b.size[0] + 0.4, 0.6, b.size[2] + 0.4)),
                         ));
 
-                        // House/shopfront photo facades on the road-facing +-X walls
+                        // House/shopfront photo facade facing the road (+X for left side, -X for right side)
                         if let Some(fmat) = front_mat {
                             let facade_scale = Vec3::new(b.size[2] * 0.94, 1.0, b.size[1] * 0.92);
-                            p.spawn((
-                                Mesh3d(unit_wall.clone()),
-                                MeshMaterial3d(fmat.clone()),
-                                Transform::from_xyz(b.size[0] * 0.5 + 0.05, 0.0, 0.0)
-                                    .with_rotation(rot_pos_x)
-                                    .with_scale(facade_scale),
-                            ));
-                            p.spawn((
-                                Mesh3d(unit_wall.clone()),
-                                MeshMaterial3d(fmat),
-                                Transform::from_xyz(-b.size[0] * 0.5 - 0.05, 0.0, 0.0)
-                                    .with_rotation(rot_neg_x)
-                                    .with_scale(facade_scale),
-                            ));
+                            if b.side <= 0.1 {
+                                p.spawn((
+                                    Mesh3d(unit_wall.clone()),
+                                    MeshMaterial3d(fmat.clone()),
+                                    Transform::from_xyz(b.size[0] * 0.5 + 0.05, 0.0, 0.0)
+                                        .with_rotation(rot_pos_x)
+                                        .with_scale(facade_scale),
+                                ));
+                            }
+                            if b.side >= -0.1 {
+                                p.spawn((
+                                    Mesh3d(unit_wall.clone()),
+                                    MeshMaterial3d(fmat),
+                                    Transform::from_xyz(-b.size[0] * 0.5 - 0.05, 0.0, 0.0)
+                                        .with_rotation(rot_neg_x)
+                                        .with_scale(facade_scale),
+                                ));
+                            }
                         }
 
                         // Advertising / sponsor or custom side photos on the oncoming +-Z walls

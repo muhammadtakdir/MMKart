@@ -37,12 +37,15 @@ jobs:
             target
           key: ${{ runner.os }}-android-arm64-${{ hashFiles('Cargo.lock') }}
 
-      - name: Install native dependencies and cargo-ndk
+      - name: Install native build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y pkg-config libasound2-dev libudev-dev
+          sudo apt-get install -y build-essential cmake pkg-config libasound2-dev libudev-dev
+
       - name: Install cargo-ndk prebuilt binary
-        uses: taiki-e/install-action@cargo-ndk
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
 
       - name: Locate Android NDK and build libmmkart.so
         run: |
@@ -52,6 +55,7 @@ jobs:
           fi
           echo "Using Android NDK: $NDK_DIR"
           export ANDROID_NDK_HOME="$NDK_DIR"
+          command -v cargo-ndk || cargo install cargo-ndk --locked
           mkdir -p assets android/app/src/main/assets android/app/src/main/jniLibs/arm64-v8a
           cargo ndk -t arm64-v8a --platform 26 -o android/app/src/main/jniLibs build --lib --release
           if [ ! -f android/app/src/main/jniLibs/arm64-v8a/libc++_shared.so ]; then
@@ -59,9 +63,13 @@ jobs:
           fi
           ls -lh android/app/src/main/jniLibs/arm64-v8a/
 
-      - name: Accept Android SDK licenses
+      - name: Accept Android SDK licenses and ensure API 35
         run: |
-          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          if [ -x "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses > /dev/null || true
+            "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0" > /dev/null || true
+          fi
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4

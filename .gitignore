@@ -1,6 +1,8 @@
 /target/
 mmkart_profile.json
 *.log
+*.pyc
+__pycache__/
 .DS_Store
 Thumbs.db
 android/.gradle/
@@ -17,8 +19,5 @@ assets/banners/*.jpg
 assets/banners/*.jpeg
 assets/banners/*.webp
 assets/banners/config.json
-assets/buildings/*.png
-assets/buildings/*.jpg
-assets/buildings/*.jpeg
-assets/buildings/*.webp
+assets/buildings/**
 assets/tracks/*.json

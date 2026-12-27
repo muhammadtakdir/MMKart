@@ -160,7 +160,7 @@ struct LoadTrackResources<'w> {
     settings: Res<'w, RaceSettings>,
     custom_tracks: Res<'w, CustomTrackStore>,
     banner_store: Res<'w, SponsorBannerStore>,
-    facades: Res<'w, BuildingFacadeStore>,
+    facades: ResMut<'w, BuildingFacadeStore>,
     custom: Res<'w, CustomHumanConfig>,
     face_store: Res<'w, FaceTextureStore>,
     lan: Res<'w, LanSession>,
@@ -171,16 +171,21 @@ struct LoadTrackResources<'w> {
 fn step_track_loading(
     mut commands: Commands,
     mut load_state: ResMut<TrackLoadState>,
-    res: LoadTrackResources,
+    mut res: LoadTrackResources,
     asset_server: Res<AssetServer>,
     mut anim: ResMut<BoostPadAnim>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    mut images: ResMut<Assets<Image>>,
     mut race_clock: ResMut<RaceClock>,
     mut next_state: ResMut<NextState<AppState>>,
 ) {
     let theme = res.custom_tracks.theme_for(res.active_track.id);
     let buildings = res.custom_tracks.buildings_for(res.active_track.id);
+    let facade_dir = res
+        .custom_tracks
+        .facade_dir_for(res.active_track.id)
+        .map(str::to_string);
 
     match load_state.stage {
         0 => {
@@ -223,10 +228,12 @@ fn step_track_loading(
                 &mut commands,
                 &mut meshes,
                 &mut materials,
+                &mut images,
                 &res.active_track.spline,
                 theme,
                 buildings,
-                &res.facades,
+                &mut res.facades,
+                facade_dir.as_deref(),
                 &res.banner_store,
             );
             spawn_weather_and_hazards(
@@ -276,7 +283,7 @@ struct DirectRaceResources<'w> {
     settings: Res<'w, RaceSettings>,
     custom_tracks: Res<'w, CustomTrackStore>,
     banner_store: Res<'w, SponsorBannerStore>,
-    facades: Res<'w, BuildingFacadeStore>,
+    facades: ResMut<'w, BuildingFacadeStore>,
     custom: Res<'w, CustomHumanConfig>,
     face_store: Res<'w, FaceTextureStore>,
     lan: Res<'w, LanSession>,
@@ -293,6 +300,7 @@ fn ensure_racing_ready_if_direct(
     mut anim: ResMut<BoostPadAnim>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    mut images: ResMut<Assets<Image>>,
     mut race_clock: ResMut<RaceClock>,
     mut touch: ResMut<TouchInputState>,
 ) {
@@ -305,6 +313,10 @@ fn ensure_racing_ready_if_direct(
     let spline = res.custom_tracks.spline_for(res.settings.selected_track);
     let theme = res.custom_tracks.theme_for(res.settings.selected_track);
     let buildings = res.custom_tracks.buildings_for(res.settings.selected_track);
+    let facade_dir = res
+        .custom_tracks
+        .facade_dir_for(res.settings.selected_track)
+        .map(str::to_string);
     res.active_track.id = res.settings.selected_track;
     res.active_track.spline = spline.clone();
     res.active_weather.0 = WeatherKind::random();
@@ -336,10 +348,12 @@ fn ensure_racing_ready_if_direct(
         &mut commands,
         &mut meshes,
         &mut materials,
+        &mut images,
         &spline,
         theme,
         buildings,
-        &res.facades,
+        &mut res.facades,
+        facade_dir.as_deref(),
         &res.banner_store,
     );
     spawn_weather_and_hazards(

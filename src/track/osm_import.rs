@@ -27,6 +27,12 @@ pub struct TrackBuilding {
     pub pos: [f32; 3],
     pub size: [f32; 3],
     pub yaw: f32,
+    #[serde(default)]
+    pub side: f32,
+    #[serde(default)]
+    pub facade_image: Option<String>,
+    #[serde(default)]
+    pub side_image: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -39,6 +45,8 @@ pub struct CustomTrackDef {
     pub points: Vec<CustomControlPoint>,
     #[serde(default)]
     pub buildings: Vec<TrackBuilding>,
+    #[serde(default)]
+    pub facade_dir: Option<String>,
 }
 
 #[derive(Resource, Default)]
@@ -150,6 +158,10 @@ impl CustomTrackStore {
 
     pub fn buildings_for(&self, id: TrackId) -> &[TrackBuilding] {
         self.get(id).map(|t| t.buildings.as_slice()).unwrap_or(&[])
+    }
+
+    pub fn facade_dir_for(&self, id: TrackId) -> Option<&str> {
+        self.get(id).and_then(|t| t.facade_dir.as_deref())
     }
 
     pub fn spline_for(&self, id: TrackId) -> TrackSpline {
@@ -506,6 +518,9 @@ pub fn build_custom_track_from_geo_points(
             pos: [b_pos.x, b_pos.y + h * 0.5 - 0.5, b_pos.z],
             size: [w, h, d],
             yaw,
+            side,
+            facade_image: None,
+            side_image: None,
         });
     }
 
@@ -520,6 +535,7 @@ pub fn build_custom_track_from_geo_points(
         attribution: "Map data © OpenStreetMap contributors (ODbL)".to_string(),
         points: control_points,
         buildings,
+        facade_dir: None,
     })
 }
 
@@ -575,5 +591,65 @@ mod tests {
         let def = build_custom_track_from_geo_points(2, "Jakarta Loop".into(), &pts).unwrap();
         assert_eq!(def.theme, CustomTrackTheme::CityAsphalt);
         assert_eq!(def.points.len(), 18);
+    }
+
+    #[test]
+    fn track_building_facade_fields_roundtrip_and_default_compatible() {
+        let legacy_json = r#"{
+          "id": 9,
+          "name": "Legacy",
+          "subtitle": "Sub",
+          "theme": "CityAsphalt",
+          "attribution": "OSM",
+          "points": [
+            {"pos": [0.0, 0.0, 0.0], "bank_rad": 0.0, "road_width": 14.0},
+            {"pos": [40.0, 0.0, 0.0], "bank_rad": 0.0, "road_width": 14.0},
+            {"pos": [40.0, 0.0, 40.0], "bank_rad": 0.0, "road_width": 14.0},
+            {"pos": [0.0, 0.0, 40.0], "bank_rad": 0.0, "road_width": 14.0}
+          ],
+          "buildings": [
+            {"pos": [10.0, 5.0, 10.0], "size": [8.0, 10.0, 8.0], "yaw": 0.0}
+          ]
+        }"#;
+        let legacy: CustomTrackDef = serde_json::from_str(legacy_json).unwrap();
+        assert!(legacy.facade_dir.is_none());
+        assert_eq!(legacy.buildings[0].side, 0.0);
+        assert!(legacy.buildings[0].facade_image.is_none());
+
+        let rich_json = r#"{
+          "id": 10,
+          "name": "Street360",
+          "subtitle": "Sub",
+          "theme": "CityAsphalt",
+          "attribution": "360",
+          "facade_dir": "assets/buildings/street360",
+          "points": [
+            {"pos": [0.0, 0.0, 0.0], "bank_rad": 0.0, "road_width": 14.0},
+            {"pos": [40.0, 0.0, 0.0], "bank_rad": 0.0, "road_width": 14.0},
+            {"pos": [40.0, 0.0, 40.0], "bank_rad": 0.0, "road_width": 14.0},
+            {"pos": [0.0, 0.0, 40.0], "bank_rad": 0.0, "road_width": 14.0}
+          ],
+          "buildings": [
+            {
+              "pos": [10.0, 5.0, 10.0],
+              "size": [8.0, 10.0, 8.0],
+              "yaw": 0.0,
+              "side": -1.0,
+              "facade_image": "assets/buildings/street360/001_left.jpg",
+              "side_image": "assets/buildings/street360/ad_shop.jpg"
+            }
+          ]
+        }"#;
+        let rich: CustomTrackDef = serde_json::from_str(rich_json).unwrap();
+        assert_eq!(rich.facade_dir.as_deref(), Some("assets/buildings/street360"));
+        assert_eq!(rich.buildings[0].side, -1.0);
+        assert_eq!(
+            rich.buildings[0].facade_image.as_deref(),
+            Some("assets/buildings/street360/001_left.jpg")
+        );
+        assert_eq!(
+            rich.buildings[0].side_image.as_deref(),
+            Some("assets/buildings/street360/ad_shop.jpg")
+        );
     }
 }
