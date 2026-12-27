@@ -441,7 +441,7 @@ pub fn handle_lobby_actions(
                 let custom_def = custom_tracks.get(settings.selected_track).cloned();
                 if lan.start_lan_race(settings.selected_track, settings.total_laps, custom_def) {
                     settings.is_lan_race = true;
-                    next_state.set(AppState::Racing);
+                    next_state.set(AppState::LoadingTrack);
                 } else {
                     lan.status_text = tr(
                         lang,

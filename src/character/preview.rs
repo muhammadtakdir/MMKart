@@ -42,10 +42,12 @@ pub fn setup_preview_stage(
         Transform::from_xyz(4.0, 7.0, -5.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
 
-    // Positioned slightly right so left-aligned UI panels frame the kart cleanly
+    // Positioned slightly right so left-aligned UI panels frame the kart cleanly.
+    // Msaa::Off prevents DX12 ResolveSubresource validation error #1422 on main_texture_a.
     commands.spawn((
         PreviewEntity,
         Camera3d::default(),
+        Msaa::Off,
         Transform::from_xyz(-0.9, 1.75, -4.3).looking_at(Vec3::new(-0.55, 0.72, 0.0), Vec3::Y),
     ));
 

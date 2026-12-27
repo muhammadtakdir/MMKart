@@ -1,10 +1,23 @@
 use bevy::asset::RenderAssetUsages;
 use bevy::prelude::*;
 use bevy::render::mesh::{Indices, PrimitiveTopology};
+use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
 use crate::state::RaceEntity;
 use crate::track::osm_import::{CustomTrackTheme, TrackBuilding};
 use crate::track::spline::TrackSpline;
+
+const BOOST_TEX_W: u32 = 128;
+const BOOST_TEX_H: u32 = 256;
+const BOOST_FRAME_COUNT: usize = 8;
+
+#[derive(Resource, Default)]
+pub struct BoostPadAnim {
+    pub frames: Vec<Handle<Image>>,
+    pub material: Option<Handle<StandardMaterial>>,
+    pub timer: f32,
+    pub frame_idx: usize,
+}
 
 #[derive(Component, Debug, Clone)]
 pub struct BoostPad {
@@ -12,6 +25,109 @@ pub struct BoostPad {
     pub lateral: f32,
     pub half_width: f32,
     pub half_length: f32,
+}
+
+pub fn generate_boost_pad_frames(images: &mut Assets<Image>) -> Vec<Handle<Image>> {
+    let mut frames = Vec::with_capacity(BOOST_FRAME_COUNT);
+    for frame in 0..BOOST_FRAME_COUNT {
+        let rgba = render_boost_pad_frame_rgba(frame);
+        let img = Image::new(
+            Extent3d {
+                width: BOOST_TEX_W,
+                height: BOOST_TEX_H,
+                depth_or_array_layers: 1,
+            },
+            TextureDimension::D2,
+            rgba,
+            TextureFormat::Rgba8UnormSrgb,
+            RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
+        );
+        frames.push(images.add(img));
+    }
+    frames
+}
+
+pub fn render_boost_pad_frame_rgba(frame: usize) -> Vec<u8> {
+    let phase = (frame % BOOST_FRAME_COUNT) as f32 / BOOST_FRAME_COUNT as f32;
+    let w = BOOST_TEX_W as usize;
+    let h = BOOST_TEX_H as usize;
+    let mut data = Vec::with_capacity(w * h * 4);
+
+    let chevron_colors: [[f32; 3]; 3] = [
+        [0.10, 0.94, 1.00], // bright cyan
+        [1.00, 0.88, 0.14], // bright gold
+        [1.00, 0.34, 0.16], // vibrant orange-red
+    ];
+
+    for y in 0..h {
+        let v = y as f32 / h as f32; // 0 = -Z (forward), 1 = +Z (rear)
+        for x in 0..w {
+            let u = x as f32 / w as f32;
+            let dist_center = (u - 0.5).abs();
+
+            // Dark metallic base + side edge rails
+            let mut r = 20.0_f32;
+            let mut g = 24.0_f32;
+            let mut b = 34.0_f32;
+
+            if !(0.07..=0.93).contains(&u) {
+                r = 35.0;
+                g = 210.0;
+                b = 245.0;
+            } else {
+                // 3 scrolling chevrons pointing forward toward v = 0 (-Z)
+                let tip_base = v - dist_center * 0.65;
+                for c_idx in 0..3 {
+                    // Advance chevron tip toward v = 0 over animation frames
+                    let slot = (c_idx as f32 - phase).rem_euclid(1.0);
+                    let chevron_v = slot;
+                    let mut dv = (tip_base - chevron_v).rem_euclid(1.0);
+                    if dv > 0.5 {
+                        dv = 1.0 - dv;
+                    }
+                    let band = 0.085;
+                    if dv < band && dist_center < 0.40 {
+                        let intensity = (1.0 - dv / band).powf(0.45);
+                        let color = chevron_colors[(c_idx + frame / 3) % chevron_colors.len()];
+                        let pulse = if (c_idx + frame) % 3 == 0 { 1.15 } else { 0.92 };
+                        r = (r + color[0] * 255.0 * intensity * pulse).min(255.0);
+                        g = (g + color[1] * 255.0 * intensity * pulse).min(255.0);
+                        b = (b + color[2] * 255.0 * intensity * pulse).min(255.0);
+                    }
+                }
+            }
+
+            data.push(r.round().clamp(0.0, 255.0) as u8);
+            data.push(g.round().clamp(0.0, 255.0) as u8);
+            data.push(b.round().clamp(0.0, 255.0) as u8);
+            data.push(255);
+        }
+    }
+    data
+}
+
+pub fn animate_boost_pads(
+    time: Res<Time>,
+    mut anim: ResMut<BoostPadAnim>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    if anim.frames.is_empty() {
+        return;
+    }
+    anim.timer += time.delta_secs();
+    if anim.timer < 1.0 / 12.0 {
+        return;
+    }
+    anim.timer = 0.0;
+    anim.frame_idx = (anim.frame_idx + 1) % anim.frames.len();
+
+    if let Some(ref mat_handle) = anim.material {
+        if let Some(mat) = materials.get_mut(mat_handle) {
+            let tex = anim.frames[anim.frame_idx].clone();
+            mat.base_color_texture = Some(tex.clone());
+            mat.emissive_texture = Some(tex);
+        }
+    }
 }
 
 pub fn build_road_and_curb_meshes(spline: &TrackSpline, theme: CustomTrackTheme) -> (Mesh, Mesh, Mesh) {
@@ -215,9 +331,22 @@ pub fn spawn_track_environment(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
+    anim: &mut BoostPadAnim,
     spline: &TrackSpline,
     theme: CustomTrackTheme,
     buildings: &[TrackBuilding],
+) {
+    spawn_track_road_and_gantry(commands, meshes, materials, spline, theme);
+    spawn_track_guardrails_and_pads(commands, meshes, materials, anim, spline, theme);
+    spawn_scenery_props(commands, meshes, materials, spline, theme, buildings);
+}
+
+pub fn spawn_track_road_and_gantry(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+    spline: &TrackSpline,
+    theme: CustomTrackTheme,
 ) {
     let (road_mesh, curb_mesh, ground_mesh) = build_road_and_curb_meshes(spline, theme);
 
@@ -334,7 +463,17 @@ pub fn spawn_track_environment(
             }
         });
 
-    // Guardrail posts every 6 samples
+    // Guardrail posts & Boost Pads
+}
+
+pub fn spawn_track_guardrails_and_pads(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+    anim: &mut BoostPadAnim,
+    spline: &TrackSpline,
+    theme: CustomTrackTheme,
+) {
     let post_mesh = meshes.add(Cuboid::new(0.28, 1.0, 0.28));
     let post_mat = materials.add(StandardMaterial {
         base_color: match theme {
@@ -345,7 +484,8 @@ pub fn spawn_track_environment(
         ..default()
     });
 
-    for i in (0..spline.samples.len()).step_by(6) {
+    let post_step = (spline.samples.len() / 110).max(5);
+    for i in (0..spline.samples.len()).step_by(post_step) {
         let s = &spline.samples[i];
         let offset = s.road_width * 0.5 + 5.2;
         for side in [-1.0f32, 1.0f32] {
@@ -359,13 +499,25 @@ pub fn spawn_track_environment(
         }
     }
 
-    // Boost Pads at 4 strategic track positions
-    let pad_mesh = meshes.add(Cuboid::new(2.8, 0.07, 4.6));
-    let pad_mat = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.12, 0.85, 0.95),
-        emissive: LinearRgba::rgb(0.1, 0.8, 1.2),
+    // Animated >>> Boost Pads at 4 strategic track positions
+    let base_mesh = meshes.add(Cuboid::new(3.2, 0.05, 5.4));
+    let base_mat = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.10, 0.12, 0.16),
+        metallic: 0.4,
         ..default()
     });
+    let top_mesh = meshes.add(Plane3d::default().mesh().size(3.0, 5.2));
+    let first_tex = anim.frames.first().cloned();
+    let pad_mat = materials.add(StandardMaterial {
+        base_color: Color::WHITE,
+        base_color_texture: first_tex.clone(),
+        emissive: LinearRgba::rgb(0.85, 0.85, 0.85),
+        emissive_texture: first_tex,
+        unlit: true,
+        ..default()
+    });
+    anim.material = Some(pad_mat.clone());
+
     let pad_spots = [
         (0.14, -2.5),
         (0.38, 2.5),
@@ -381,25 +533,33 @@ pub fn spawn_track_environment(
             -sample.forward,
         ));
         let pos = sample.pos + sample.right * lat + sample.up * 0.06;
-        commands.spawn((
-            RaceEntity,
-            BoostPad {
-                s: dist,
-                lateral: lat,
-                half_width: 1.6,
-                half_length: 2.6,
-            },
-            Mesh3d(pad_mesh.clone()),
-            MeshMaterial3d(pad_mat.clone()),
-            Transform::from_translation(pos).with_rotation(rot),
-        ));
+        commands
+            .spawn((
+                RaceEntity,
+                BoostPad {
+                    s: dist,
+                    lateral: lat,
+                    half_width: 1.7,
+                    half_length: 2.7,
+                },
+                Transform::from_translation(pos).with_rotation(rot),
+                Visibility::default(),
+            ))
+            .with_children(|p| {
+                p.spawn((
+                    Mesh3d(base_mesh.clone()),
+                    MeshMaterial3d(base_mat.clone()),
+                ));
+                p.spawn((
+                    Mesh3d(top_mesh.clone()),
+                    MeshMaterial3d(pad_mat.clone()),
+                    Transform::from_xyz(0.0, 0.032, 0.0),
+                ));
+            });
     }
-
-    // Scenery props (trees for Meadow, sandstone spires for Canyon, buildings for OSM City)
-    spawn_scenery_props(commands, meshes, materials, spline, theme, buildings);
 }
 
-fn spawn_scenery_props(
+pub fn spawn_scenery_props(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
@@ -424,7 +584,8 @@ fn spawn_scenery_props(
                 ..default()
             });
 
-            for i in (3..spline.samples.len()).step_by(9) {
+            let tree_step = (spline.samples.len() / 85).max(8);
+            for i in (3..spline.samples.len()).step_by(tree_step) {
                 let s = &spline.samples[i];
                 let side = if (i / 9) % 2 == 0 { 1.0 } else { -1.0 };
                 let dist_out = s.road_width * 0.5 + 11.5 + ((i * 7) % 10) as f32;
@@ -479,7 +640,8 @@ fn spawn_scenery_props(
                 ..default()
             });
 
-            for i in (4..spline.samples.len()).step_by(11) {
+            let spire_step = (spline.samples.len() / 80).max(10);
+            for i in (4..spline.samples.len()).step_by(spire_step) {
                 let s = &spline.samples[i];
                 let side = if (i / 11) % 2 == 0 { 1.0 } else { -1.0 };
                 let dist_out = s.road_width * 0.5 + 14.0 + ((i * 5) % 12) as f32;
@@ -510,6 +672,7 @@ fn spawn_scenery_props(
             }
         }
         CustomTrackTheme::CityAsphalt => {
+            let unit_box = meshes.add(Cuboid::new(1.0, 1.0, 1.0));
             let bldg_mats = [
                 materials.add(StandardMaterial {
                     base_color: Color::srgb(0.38, 0.42, 0.48),
@@ -543,16 +706,36 @@ fn spawn_scenery_props(
                     ))
                     .with_children(|p| {
                         p.spawn((
-                            Mesh3d(meshes.add(Cuboid::new(b.size[0], b.size[1], b.size[2]))),
+                            Mesh3d(unit_box.clone()),
                             MeshMaterial3d(mat),
+                            Transform::from_scale(Vec3::new(b.size[0], b.size[1], b.size[2])),
                         ));
                         p.spawn((
-                            Mesh3d(meshes.add(Cuboid::new(b.size[0] + 0.4, 0.6, b.size[2] + 0.4))),
+                            Mesh3d(unit_box.clone()),
                             MeshMaterial3d(roof_mat.clone()),
-                            Transform::from_xyz(0.0, b.size[1] * 0.5 + 0.3, 0.0),
+                            Transform::from_xyz(0.0, b.size[1] * 0.5 + 0.3, 0.0)
+                                .with_scale(Vec3::new(b.size[0] + 0.4, 0.6, b.size[2] + 0.4)),
                         ));
                     });
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn boost_pad_animation_frames_have_valid_dimensions_and_colors() {
+        let mut has_bright_chevron = false;
+        for f in 0..BOOST_FRAME_COUNT {
+            let bytes = render_boost_pad_frame_rgba(f);
+            assert_eq!(bytes.len(), (BOOST_TEX_W * BOOST_TEX_H * 4) as usize);
+            if bytes.chunks_exact(4).any(|px| px[0] > 200 || px[1] > 200) {
+                has_bright_chevron = true;
+            }
+        }
+        assert!(has_bright_chevron);
     }
 }

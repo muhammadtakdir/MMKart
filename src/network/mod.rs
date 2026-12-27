@@ -245,8 +245,11 @@ impl Plugin for NetworkPlugin {
             .add_systems(OnEnter(AppState::LanLobby), enter_lan_lobby)
             .add_systems(
                 Update,
-                poll_lan_discovery_and_packets
-                    .run_if(in_state(AppState::LanLobby).or(in_state(AppState::Racing))),
+                poll_lan_discovery_and_packets.run_if(
+                    in_state(AppState::LanLobby)
+                        .or(in_state(AppState::LoadingTrack))
+                        .or(in_state(AppState::Racing)),
+                ),
             )
             .add_systems(
                 Update,
@@ -517,7 +520,7 @@ fn poll_lan_discovery_and_packets(
                 settings.total_laps = total_laps;
                 settings.is_lan_race = true;
                 lan.grid_players = grid;
-                next_state.set(AppState::Racing);
+                next_state.set(AppState::LoadingTrack);
             }
 
             NetPacket::KartState(k_pkt) if lan.role == LanRole::Host => {

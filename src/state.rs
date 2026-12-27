@@ -10,6 +10,7 @@ pub enum AppState {
     ControlsSettings,
     LanLobby,
     BannerManager,
+    LoadingTrack,
     Racing,
     RaceFinished,
 }
@@ -219,6 +220,7 @@ pub struct RaceSettings {
     pub camera_mode: CameraMode,
     pub difficulty: DifficultyLevel,
     pub language: Language,
+    pub audio_enabled: bool,
     pub name_editing: bool,
     pub is_lan_race: bool,
 }
@@ -235,6 +237,7 @@ impl Default for RaceSettings {
             camera_mode: CameraMode::ThirdPerson,
             difficulty: DifficultyLevel::default(),
             language: Language::default(),
+            audio_enabled: true,
             name_editing: false,
             is_lan_race: false,
         }
@@ -283,3 +286,6 @@ pub struct RaceEntity;
 
 #[derive(Component)]
 pub struct PreviewEntity;
+
+#[derive(Component)]
+pub struct LoadingEntity;

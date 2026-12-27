@@ -2,6 +2,7 @@ pub mod banners;
 pub mod controls;
 pub mod customizer;
 pub mod hud;
+pub mod loading;
 pub mod lobby;
 pub mod menu;
 
@@ -22,6 +23,9 @@ use crate::ui::customizer::{
 use crate::ui::hud::{
     cleanup_hud, handle_finish_actions, handle_hud_buttons, setup_finish_overlay, setup_hud,
     update_hud, update_touch_controls,
+};
+use crate::ui::loading::{
+    cleanup_loading_screen, setup_loading_screen, update_loading_screen_ui,
 };
 use crate::ui::lobby::{
     handle_lobby_actions, handle_lobby_ip_typing, refresh_lobby_dynamic_lists, setup_lobby,
@@ -68,6 +72,8 @@ impl Plugin for UiPlugin {
             .add_systems(OnExit(AppState::BannerManager), cleanup_menu_entities)
             .add_systems(OnEnter(AppState::LanLobby), setup_lobby)
             .add_systems(OnExit(AppState::LanLobby), cleanup_menu_entities)
+            .add_systems(OnEnter(AppState::LoadingTrack), setup_loading_screen)
+            .add_systems(OnExit(AppState::LoadingTrack), cleanup_loading_screen)
             .add_systems(OnEnter(AppState::Racing), setup_hud)
             .add_systems(OnExit(AppState::Racing), cleanup_hud)
             .add_systems(OnEnter(AppState::RaceFinished), setup_finish_overlay)
@@ -117,6 +123,10 @@ impl Plugin for UiPlugin {
                     refresh_lobby_dynamic_lists,
                 )
                     .run_if(in_state(AppState::LanLobby)),
+            )
+            .add_systems(
+                Update,
+                update_loading_screen_ui.run_if(in_state(AppState::LoadingTrack)),
             )
             .add_systems(
                 Update,
@@ -265,6 +275,7 @@ mod tests {
             update_controls_ui,
             refresh_banner_manager_ui,
             refresh_lobby_dynamic_lists,
+            update_loading_screen_ui,
             update_hud,
             update_character_select_labels,
         ));

@@ -1,3 +1,4 @@
+pub mod audio;
 pub mod character;
 pub mod config;
 pub mod controls;
@@ -12,6 +13,7 @@ use bevy::prelude::*;
 use bevy::render::settings::{Backends, RenderCreation, WgpuSettings};
 use bevy::render::RenderPlugin;
 
+use crate::audio::GameAudioPlugin;
 use crate::character::CharacterPlugin;
 use crate::config::load_profile;
 use crate::kart::KartPlugin;
@@ -37,6 +39,7 @@ pub fn run_app() {
         touch_controls: profile.touch_controls,
         difficulty: profile.difficulty,
         language: profile.language,
+        audio_enabled: profile.audio_enabled,
         ..default()
     };
 
@@ -72,6 +75,7 @@ pub fn run_app() {
         )
         .init_state::<AppState>()
         .add_plugins((
+            GameAudioPlugin,
             TrackPlugin,
             CharacterPlugin,
             KartPlugin,
@@ -115,6 +119,7 @@ mod tests {
         .init_resource::<RaceResults>()
         .init_state::<AppState>()
         .add_plugins((
+            GameAudioPlugin,
             TrackPlugin,
             CharacterPlugin,
             KartPlugin,
@@ -131,10 +136,22 @@ mod tests {
             AppState::ControlsSettings,
             AppState::BannerManager,
             AppState::LanLobby,
-            AppState::Racing,
-            AppState::RaceFinished,
-            AppState::MainMenu,
+            AppState::LoadingTrack,
         ] {
+            app.world_mut()
+                .resource_mut::<NextState<AppState>>()
+                .set(next);
+            app.update();
+            app.update();
+        }
+
+        // Advance staged track loading through shader/grid warmup into Racing
+        for _ in 0..20 {
+            app.update();
+        }
+        assert_eq!(*app.world().resource::<State<AppState>>().get(), AppState::Racing);
+
+        for next in [AppState::RaceFinished, AppState::MainMenu] {
             app.world_mut()
                 .resource_mut::<NextState<AppState>>()
                 .set(next);

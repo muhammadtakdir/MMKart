@@ -384,7 +384,7 @@ pub fn handle_customizer_actions(
                 settings.selected_character = CharacterId::CustomHuman;
                 settings.is_lan_race = false;
                 save_profile(&settings, &custom, &controls);
-                next_state.set(AppState::Racing);
+                next_state.set(AppState::LoadingTrack);
             }
             CustomizerBtn::Back => {
                 save_profile(&settings, &custom, &controls);

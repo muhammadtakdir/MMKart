@@ -695,7 +695,7 @@ pub fn handle_finish_actions(
         }
         match btn {
             FinishBtn::RaceAgain => {
-                next_state.set(AppState::Racing);
+                next_state.set(AppState::LoadingTrack);
             }
             FinishBtn::MainMenu => {
                 lan.leave_room();

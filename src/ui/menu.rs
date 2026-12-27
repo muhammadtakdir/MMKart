@@ -29,6 +29,7 @@ pub enum MainMenuBtn {
     SponsorBanners,
     ToggleTouch,
     ToggleCockpitDefault,
+    ToggleAudio,
     ToggleLanguage,
     Quit,
 }
@@ -106,6 +107,59 @@ fn spawn_main_menu_ui(
             },
         ))
         .with_children(|root| {
+            // Centered colorful "MM Kart" marquee over the open 3D preview area
+            let title_letters: [(&str, Color); 6] = [
+                ("M", Color::srgb(1.00, 0.28, 0.28)),
+                ("M", Color::srgb(1.00, 0.86, 0.16)),
+                ("K", Color::srgb(0.18, 0.90, 1.00)),
+                ("a", Color::srgb(0.32, 0.94, 0.38)),
+                ("r", Color::srgb(1.00, 0.56, 0.14)),
+                ("t", Color::srgb(1.00, 0.36, 0.72)),
+            ];
+            root.spawn(Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(436.0),
+                right: Val::Px(20.0),
+                top: Val::Px(18.0),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                ..default()
+            })
+            .with_children(|banner| {
+                banner
+                    .spawn((
+                        Node {
+                            padding: UiRect::axes(Val::Px(26.0), Val::Px(8.0)),
+                            flex_direction: FlexDirection::Row,
+                            align_items: AlignItems::Center,
+                            column_gap: Val::Px(2.0),
+                            border: UiRect::all(Val::Px(1.0)),
+                            ..default()
+                        },
+                        BackgroundColor(Color::srgba(0.08, 0.09, 0.12, 0.82)),
+                        BorderColor(BORDER_HAIRLINE),
+                        BorderRadius::all(Val::Px(14.0)),
+                    ))
+                    .with_children(|plaque| {
+                        for (idx, (ch, col)) in title_letters.iter().enumerate() {
+                            if idx == 2 {
+                                plaque.spawn(Node {
+                                    width: Val::Px(14.0),
+                                    ..default()
+                                });
+                            }
+                            plaque.spawn((
+                                Text::new(*ch),
+                                TextFont {
+                                    font_size: 52.0,
+                                    ..default()
+                                },
+                                TextColor(*col),
+                            ));
+                        }
+                    });
+            });
+
             root.spawn((
                 Node {
                     width: Val::Px(416.0),
@@ -121,9 +175,9 @@ fn spawn_main_menu_ui(
             ))
             .with_children(|panel| {
                 panel.spawn((
-                    Text::new("MMKart"),
+                    Text::new(tr(lang, "Main Menu", "Menu Utama")),
                     TextFont {
-                        font_size: 28.0,
+                        font_size: 22.0,
                         ..default()
                     },
                     TextColor(TEXT_PRIMARY),
@@ -266,6 +320,16 @@ fn spawn_main_menu_ui(
                         );
                         spawn_compact_button(
                             row,
+                            if settings.audio_enabled {
+                                tr(lang, "Audio: On", "Audio: Aktif")
+                            } else {
+                                tr(lang, "Audio: Off", "Audio: Mati")
+                            },
+                            ButtonTone::Secondary,
+                            MainMenuBtn::ToggleAudio,
+                        );
+                        spawn_compact_button(
+                            row,
                             &format!(
                                 "{}: {}",
                                 tr(lang, "Lang", "Bahasa"),
@@ -326,7 +390,7 @@ pub fn handle_main_menu_actions(
         match btn {
             MainMenuBtn::QuickRace => {
                 settings.is_lan_race = false;
-                next_state.set(AppState::Racing);
+                next_state.set(AppState::LoadingTrack);
             }
             MainMenuBtn::CharacterSelect => {
                 next_state.set(AppState::CharacterSelect);
@@ -369,6 +433,21 @@ pub fn handle_main_menu_actions(
                             tr(lang, "Touch: On", "Sentuh: Aktif")
                         } else {
                             tr(lang, "Touch: Off", "Sentuh: Mati")
+                        }
+                        .to_string();
+                    }
+                }
+            }
+            MainMenuBtn::ToggleAudio => {
+                settings.audio_enabled = !settings.audio_enabled;
+                save_profile(&settings, &custom, &controls);
+                let lang = settings.language;
+                for child in children.iter() {
+                    if let Ok(mut t) = text_q.get_mut(child) {
+                        **t = if settings.audio_enabled {
+                            tr(lang, "Audio: On", "Audio: Aktif")
+                        } else {
+                            tr(lang, "Audio: Off", "Audio: Mati")
                         }
                         .to_string();
                     }
@@ -956,7 +1035,7 @@ pub fn handle_character_select_actions(
                     commit_player_name(&mut settings, &mut custom, &controls);
                 }
                 settings.is_lan_race = false;
-                next_state.set(AppState::Racing);
+                next_state.set(AppState::LoadingTrack);
             }
             CharSelectBtn::Back => {
                 if settings.name_editing {

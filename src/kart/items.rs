@@ -29,27 +29,84 @@ pub fn spawn_item_boxes(
     materials: &mut Assets<StandardMaterial>,
     spline: &TrackSpline,
 ) {
-    let box_mesh = meshes.add(Cuboid::new(1.25, 1.25, 1.25));
-    let box_mat = materials.add(StandardMaterial {
-        base_color: Color::srgba(0.98, 0.76, 0.16, 0.85),
-        alpha_mode: AlphaMode::Blend,
-        emissive: LinearRgba::rgb(0.85, 0.52, 0.08),
-        perceptual_roughness: 0.25,
+    let box_mesh = meshes.add(Cuboid::new(1.22, 1.22, 1.22));
+    let ribbon_z_mesh = meshes.add(Cuboid::new(1.28, 1.26, 0.24));
+    let ribbon_x_mesh = meshes.add(Cuboid::new(0.24, 1.26, 1.28));
+    let bow_loop_mesh = meshes.add(Cuboid::new(0.46, 0.22, 0.20));
+    let bow_knot_mesh = meshes.add(Cuboid::new(0.24, 0.24, 0.24));
+
+    let gift_mats = [
+        materials.add(StandardMaterial {
+            base_color: Color::srgb(0.92, 0.18, 0.22), // Red gift wrap
+            emissive: LinearRgba::rgb(0.20, 0.03, 0.04),
+            perceptual_roughness: 0.28,
+            ..default()
+        }),
+        materials.add(StandardMaterial {
+            base_color: Color::srgb(0.16, 0.50, 0.96), // Blue gift wrap
+            emissive: LinearRgba::rgb(0.03, 0.10, 0.22),
+            perceptual_roughness: 0.28,
+            ..default()
+        }),
+        materials.add(StandardMaterial {
+            base_color: Color::srgb(0.98, 0.82, 0.14), // Yellow gift wrap
+            emissive: LinearRgba::rgb(0.22, 0.17, 0.02),
+            perceptual_roughness: 0.28,
+            ..default()
+        }),
+    ];
+    let pink_ribbon = materials.add(StandardMaterial {
+        base_color: Color::srgb(1.0, 0.36, 0.68),
+        emissive: LinearRgba::rgb(0.28, 0.06, 0.16),
+        perceptual_roughness: 0.20,
+        metallic: 0.15,
         ..default()
     });
 
-    for frac in [0.22f32, 0.50, 0.74] {
-        let s = spline.total_length * frac;
+    for (row_idx, frac) in [0.22f32, 0.50, 0.74].iter().enumerate() {
+        let s = spline.total_length * *frac;
         let sample = spline.sample_at_distance(s);
-        for lat in [-3.4f32, 0.0, 3.4] {
-            let pos = sample.pos + sample.right * lat + sample.up * 1.15;
-            commands.spawn((
-                RaceEntity,
-                ItemBox { respawn_timer: 0.0 },
-                Mesh3d(box_mesh.clone()),
-                MeshMaterial3d(box_mat.clone()),
-                Transform::from_translation(pos),
-            ));
+        for (col_idx, lat) in [-3.4f32, 0.0, 3.4].iter().enumerate() {
+            let pos = sample.pos + sample.right * *lat + sample.up * 1.15;
+            let wrap_mat = gift_mats[(row_idx + col_idx) % gift_mats.len()].clone();
+            commands
+                .spawn((
+                    RaceEntity,
+                    ItemBox { respawn_timer: 0.0 },
+                    Transform::from_translation(pos),
+                    Visibility::Visible,
+                ))
+                .with_children(|p| {
+                    // Gift cube
+                    p.spawn((Mesh3d(box_mesh.clone()), MeshMaterial3d(wrap_mat)));
+                    // Crossing pink ribbon bands
+                    p.spawn((
+                        Mesh3d(ribbon_z_mesh.clone()),
+                        MeshMaterial3d(pink_ribbon.clone()),
+                    ));
+                    p.spawn((
+                        Mesh3d(ribbon_x_mesh.clone()),
+                        MeshMaterial3d(pink_ribbon.clone()),
+                    ));
+                    // Top pink ribbon bow
+                    p.spawn((
+                        Mesh3d(bow_knot_mesh.clone()),
+                        MeshMaterial3d(pink_ribbon.clone()),
+                        Transform::from_xyz(0.0, 0.70, 0.0),
+                    ));
+                    p.spawn((
+                        Mesh3d(bow_loop_mesh.clone()),
+                        MeshMaterial3d(pink_ribbon.clone()),
+                        Transform::from_xyz(-0.26, 0.74, 0.0)
+                            .with_rotation(Quat::from_rotation_z(0.38)),
+                    ));
+                    p.spawn((
+                        Mesh3d(bow_loop_mesh.clone()),
+                        MeshMaterial3d(pink_ribbon.clone()),
+                        Transform::from_xyz(0.26, 0.74, 0.0)
+                            .with_rotation(Quat::from_rotation_z(-0.38)),
+                    ));
+                });
         }
     }
 }
@@ -142,20 +199,58 @@ pub fn handle_item_activation(
                 ));
             }
             ItemKind::Banana => {
-                let drop_pos = tf.translation - fwd * 2.2 + Vec3::Y * 0.35;
-                commands.spawn((
-                    RaceEntity,
-                    BananaHazard {
-                        owner_id: kart.kart_id,
-                        grace_timer: 0.8,
-                    },
-                    Mesh3d(meshes.add(Cone::new(0.42, 0.75))),
-                    MeshMaterial3d(materials.add(StandardMaterial {
-                        base_color: Color::srgb(0.96, 0.84, 0.16),
-                        ..default()
-                    })),
-                    Transform::from_translation(drop_pos),
-                ));
+                let drop_pos = tf.translation - fwd * 2.2 + Vec3::Y * 0.20;
+                let peel_mat = materials.add(StandardMaterial {
+                    base_color: Color::srgb(1.0, 0.88, 0.10),
+                    emissive: LinearRgba::rgb(0.24, 0.20, 0.02),
+                    perceptual_roughness: 0.35,
+                    ..default()
+                });
+                let tip_mat = materials.add(StandardMaterial {
+                    base_color: Color::srgb(0.28, 0.18, 0.08),
+                    perceptual_roughness: 0.7,
+                    ..default()
+                });
+                let cone_mesh = meshes.add(Cone::new(0.28, 0.58));
+                let petal_mesh = meshes.add(Cuboid::new(0.18, 0.06, 0.52));
+                let stem_mesh = meshes.add(Cylinder::new(0.055, 0.14));
+
+                commands
+                    .spawn((
+                        RaceEntity,
+                        BananaHazard {
+                            owner_id: kart.kart_id,
+                            grace_timer: 0.8,
+                        },
+                        Transform::from_translation(drop_pos),
+                        Visibility::Visible,
+                    ))
+                    .with_children(|p| {
+                        // Central yellow banana core
+                        p.spawn((
+                            Mesh3d(cone_mesh),
+                            MeshMaterial3d(peel_mat.clone()),
+                            Transform::from_xyz(0.0, 0.26, 0.0),
+                        ));
+                        // Dark brown top stem
+                        p.spawn((
+                            Mesh3d(stem_mesh),
+                            MeshMaterial3d(tip_mat),
+                            Transform::from_xyz(0.0, 0.56, 0.0),
+                        ));
+                        // 4 flared yellow banana peel petals
+                        for k in 0..4 {
+                            let angle = (k as f32) * std::f32::consts::FRAC_PI_2;
+                            let dir = Quat::from_rotation_y(angle);
+                            let offset = dir * Vec3::new(0.0, -0.02, 0.30);
+                            p.spawn((
+                                Mesh3d(petal_mesh.clone()),
+                                MeshMaterial3d(peel_mat.clone()),
+                                Transform::from_translation(offset)
+                                    .with_rotation(dir * Quat::from_rotation_x(0.45)),
+                            ));
+                        }
+                    });
             }
         }
     }

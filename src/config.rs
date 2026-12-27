@@ -6,6 +6,10 @@ use crate::character::custom::CustomHumanConfig;
 use crate::controls::ControlSettings;
 use crate::state::{CharacterId, DifficultyLevel, Language, RaceSettings, TrackId};
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SavedProfile {
     pub player_name: String,
@@ -19,6 +23,8 @@ pub struct SavedProfile {
     pub difficulty: DifficultyLevel,
     #[serde(default)]
     pub language: Language,
+    #[serde(default = "default_true")]
+    pub audio_enabled: bool,
 }
 
 impl Default for SavedProfile {
@@ -32,6 +38,7 @@ impl Default for SavedProfile {
             controls: ControlSettings::default(),
             difficulty: DifficultyLevel::default(),
             language: Language::default(),
+            audio_enabled: true,
         }
     }
 }
@@ -62,6 +69,7 @@ pub fn save_profile(
         controls: controls.clone(),
         difficulty: settings.difficulty,
         language: settings.language,
+        audio_enabled: settings.audio_enabled,
     };
     if let Ok(json) = serde_json::to_string_pretty(&profile) {
         let _ = std::fs::write(profile_path(), json);

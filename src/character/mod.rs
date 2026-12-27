@@ -28,6 +28,7 @@ impl Plugin for CharacterPlugin {
             .add_systems(OnEnter(AppState::ControlsSettings), setup_preview_stage)
             .add_systems(OnEnter(AppState::BannerManager), setup_preview_stage)
             .add_systems(OnEnter(AppState::LanLobby), setup_preview_stage)
+            .add_systems(OnEnter(AppState::LoadingTrack), cleanup_preview_stage)
             .add_systems(OnEnter(AppState::Racing), cleanup_preview_stage)
             .add_systems(
                 Update,
@@ -36,7 +37,7 @@ impl Plugin for CharacterPlugin {
                     rotate_preview_turntable,
                     handle_face_drag_and_drop,
                 )
-                    .run_if(not(in_state(AppState::Racing))),
+                    .run_if(not(in_state(AppState::Racing)).and(not(in_state(AppState::LoadingTrack)))),
             );
     }
 }

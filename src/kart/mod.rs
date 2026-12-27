@@ -17,7 +17,7 @@ use crate::kart::items::{
 use crate::kart::physics::{animate_kart_parts, collect_local_input, step_all_karts};
 use crate::network::LanSession;
 use crate::state::{AppState, CharacterId, RaceEntity, RaceSettings};
-use crate::track::osm_import::CustomTrackStore;
+use crate::track::spline::TrackSpline;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ItemKind {
@@ -173,7 +173,6 @@ impl Plugin for KartPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<TouchInputState>()
             .init_resource::<RaceClock>()
-            .add_systems(OnEnter(AppState::Racing), spawn_race_karts_and_items)
             .add_systems(
                 Update,
                 (
@@ -193,34 +192,31 @@ impl Plugin for KartPlugin {
     }
 }
 
-fn spawn_race_karts_and_items(
-    mut commands: Commands,
-    settings: Res<RaceSettings>,
-    custom_tracks: Res<CustomTrackStore>,
-    custom: Res<CustomHumanConfig>,
-    face_store: Res<FaceTextureStore>,
-    lan: Res<LanSession>,
-    asset_server: Res<AssetServer>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-    mut race_clock: ResMut<RaceClock>,
-    mut touch: ResMut<TouchInputState>,
+pub fn spawn_race_karts_and_items_for_track(
+    commands: &mut Commands,
+    settings: &RaceSettings,
+    spline: &TrackSpline,
+    custom: &CustomHumanConfig,
+    face_store: &FaceTextureStore,
+    lan: &LanSession,
+    asset_server: &AssetServer,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+    spawn_camera: bool,
 ) {
-    *race_clock = RaceClock::default();
-    *touch = TouchInputState::default();
+    spawn_item_boxes(commands, meshes, materials, spline);
 
-    let spline = custom_tracks.spline_for(settings.selected_track);
-    spawn_item_boxes(&mut commands, &mut meshes, &mut materials, &spline);
-
-    // Spawn race camera
-    let start_tf = spline.grid_transform(0);
-    let cam_pos = start_tf.transform_point(Vec3::new(0.0, 3.2, 7.4));
-    commands.spawn((
-        RaceEntity,
-        RaceCamera,
-        Camera3d::default(),
-        Transform::from_translation(cam_pos).looking_at(start_tf.translation, Vec3::Y),
-    ));
+    if spawn_camera {
+        let start_tf = spline.grid_transform(0);
+        let cam_pos = start_tf.transform_point(Vec3::new(0.0, 3.2, 7.4));
+        commands.spawn((
+            RaceEntity,
+            RaceCamera,
+            Camera3d::default(),
+            Msaa::Off,
+            Transform::from_translation(cam_pos).looking_at(start_tf.translation, Vec3::Y),
+        ));
+    }
 
     let mut slot = 0usize;
 
@@ -266,9 +262,9 @@ fn spawn_race_karts_and_items(
             ec.with_children(|parent| {
                 spawn_kart_visuals(
                     parent,
-                    &mut meshes,
-                    &mut materials,
-                    &asset_server,
+                    meshes,
+                    materials,
+                    asset_server,
                     p.player_id,
                     p.character,
                     &p.custom,
@@ -304,12 +300,12 @@ fn spawn_race_karts_and_items(
             .with_children(|parent| {
                 spawn_kart_visuals(
                     parent,
-                    &mut meshes,
-                    &mut materials,
-                    &asset_server,
+                    meshes,
+                    materials,
+                    asset_server,
                     0,
                     settings.selected_character,
-                    &custom,
+                    custom,
                     face_store.local_texture.clone(),
                 );
             });
@@ -362,12 +358,12 @@ fn spawn_race_karts_and_items(
             .with_children(|parent| {
                 spawn_kart_visuals(
                     parent,
-                    &mut meshes,
-                    &mut materials,
-                    &asset_server,
+                    meshes,
+                    materials,
+                    asset_server,
                     kart_id,
                     char_pick,
-                    &custom,
+                    custom,
                     face_store.local_texture.clone(),
                 );
             });
