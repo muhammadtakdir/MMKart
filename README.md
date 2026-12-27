@@ -60,6 +60,13 @@ cargo run --release
 ### Android
 See [android/README.md](android/README.md), [android/build_android.ps1](android/build_android.ps1), or download the prebuilt `MMKart-Android-APK` artifact from the **Build Android APK** GitHub Actions workflow.
 
+## Publishing Releases (Portable & Installer)
+
+Both **Portable** archives (`MMKart-windows-x86_64-portable.zip`, `MMKart-linux-x86_64-portable.tar.gz`, `MMKart-macos-arm64-portable.tar.gz`) and **Installers** (`MMKart-windows-x86_64-setup.exe` via [packaging/windows/mmkart.iss](packaging/windows/mmkart.iss), `MMKart-linux-x86_64.deb`, and `MMKart-android-arm64.apk`) are built automatically by [.github/workflows/release-builds.yml](.github/workflows/release-builds.yml):
+
+- **Manual test build**: Run **Actions → Build Release Packages (Portable & Installer) → Run workflow** and download the artifacts.
+- **Public GitHub Release**: Push a version tag (e.g. `git tag v0.1.0 && git push origin v0.1.0`) to build and publish all Portable + Installer assets on the repository **Releases** page.
+
 ## Controls & Gamepad
 
 MMKart supports **Keyboard**, **Xbox/PlayStation/Generic Gamepads**, and **Touch Controls** (including an interactive rotating steering wheel that can be placed on the left or right side of the screen). Open **Controls & Gamepad** from the Main Menu or **Racer & Track** screen to switch presets (`Standard RT/LT` or `Classic A/B`), adjust stick deadzone/sensitivity/invert, or rebind any key or controller button.

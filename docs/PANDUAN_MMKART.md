@@ -67,10 +67,30 @@ MMKart sudah dilengkapi proyek Gradle Android (`GameActivity`) di folder [`andro
 
 1. **Melalui GitHub Actions (Otomatis / Tanpa Setup SDK di Laptop):**
    - Buka repositori GitHub → tab **Actions** → pilih workflow **`Build Android APK`** (didefinisikan di [`.github/workflows/android-apk.yml`](../.github/workflows/android-apk.yml)).
-   - Workflow otomatis berjalan setiap `push` ke branch `main`, tag `v*`, atau dapat dijalankan manual lewat tombol **Run workflow**.
+   - Workflow otomatis berjalan setiap `push` ke branch `main`, atau dapat dijalankan manual lewat tombol **Run workflow**.
    - Setelah selesai, buka ringkasan run → bagian **Artifacts** → unduh **`MMKart-Android-APK`** (berisi `app-debug.apk` untuk perangkat Android `arm64-v8a` / API 26+).
 2. **Build Lokal di Windows:**
    - Jalankan skrip [`android/build_android.ps1`](../android/build_android.ps1) setelah menyiapkan Android SDK, NDK, dan `cargo-ndk`.
+
+### Publikasi ke Publik: Versi Portable & Versi Installer (GitHub Releases)
+
+Anda bebas membagikan MMKart baik dalam format **Portable** (tinggal ekstrak dan jalankan tanpa instalasi) maupun **Installer** (membuat pintasan Start Menu/Desktop & entri *Uninstall*). GitHub Actions sudah menyiapkan keduanya otomatis melalui workflow [**`Build Release Packages (Portable & Installer)`**](../.github/workflows/release-builds.yml):
+
+| Platform | Paket Portable | Paket Installer |
+| :--- | :--- | :--- |
+| **Windows (x64)** | `MMKart-windows-x86_64-portable.zip` (ekstrak lalu klik `mmkart.exe`) | `MMKart-windows-x86_64-setup.exe` (Inno Setup per-user via [`mmkart.iss`](../packaging/windows/mmkart.iss)) |
+| **Linux (Ubuntu x64)** | `MMKart-linux-x86_64-portable.tar.gz` | `MMKart-linux-x86_64.deb` (`sudo apt install ./MMKart-linux-x86_64.deb`, profil/aset otomatis di `~/.local/share/mmkart`) |
+| **macOS (Apple Silicon)** | `MMKart-macos-arm64-portable.tar.gz` (`Play-MMKart.command`) | — |
+| **Android (`arm64-v8a`)** | — | `MMKart-android-arm64.apk` |
+
+**Cara Memicu Build & Rilis Publik di GitHub:**
+- **Rilis Otomatis ke Halaman *Releases*:** Buat tag versi `v*` lalu *push* ke GitHub:
+  ```bash
+  git tag v0.1.0
+  git push origin v0.1.0
+  ```
+  Seluruh paket Portable, Installer, dan APK otomatis dibangun dan diterbitkan di halaman **Releases** GitHub.
+- **Uji Coba Manual Tanpa Membuat Tag:** Buka tab **Actions** → **`Build Release Packages (Portable & Installer)`** → **Run workflow** → unduh dari bagian **Artifacts**.
 
 ---
 
