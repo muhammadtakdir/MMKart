@@ -23,7 +23,13 @@ android {
             minifyEnabled false
         }
         debug {
-            jniDebuggable true
+            debuggable true
+        }
+    }
+
+    packaging {
+        jniLibs {
+            pickFirsts += ['**/libc++_shared.so']
         }
     }
 
