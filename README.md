@@ -1,6 +1,8 @@
 # MMKart
 
-**MMKart** is a cross-platform 3D arcade kart racing game built from scratch in **Rust + Bevy** (`0.16`), inspired by **SuperTuxKart**, with first-person cockpit driving, a custom cartoon human editor with uploadable face photos, optional open-source SuperTuxKart character asset import, and UDP LAN multiplayer.
+**MMKart** is a cross-platform 3D arcade kart racing game built from scratch in **Rust + Bevy** (`0.16`), inspired by **SuperTuxKart**, with first-person cockpit driving, a custom cartoon human editor with uploadable face photos, optional open-source SuperTuxKart character asset import, real-street 360° & OpenStreetMap tracks, and UDP LAN multiplayer.
+
+> **[Buku Panduan Lengkap MMKart (Bahasa Indonesia)](docs/PANDUAN_MMKART.md)** — Panduan lengkap penggunaan, kustomisasi pemain & foto wajah, pembuatan lintasan dari OpenStreetMap & foto 360°, foto fasad gedung & dinding samping, pengelolaan iklan/banner sponsor, hingga multiplayer LAN.
 
 ## Features
 
@@ -15,9 +17,10 @@
 - **LAN Multiplayer**:
   - UDP broadcast room discovery on port `37421` + direct IP connect fallback on port `37420`.
   - Automatic chunked transfer of custom face photos over LAN so every player sees each other's custom faces in the race.
-- **2 Procedural 3D Circuits + OpenStreetMap / GPX Track Import**:
-  - **Meadow Circuit** & **Canyon Loop** with hills, banked corners, boost pads, item boxes (`Turbo`, `Shield`, `Cake`, `Banana`), drift mini-turbo, and AI opponents.
+- **2 Procedural 3D Circuits + OpenStreetMap / GPX & 360° Real-Street Track Import**:
+  - **Meadow Circuit** & **Canyon Loop** with track minimap preview, random weather (`Clear`, `Rain` with puddles & streetlamps, `Snow`), crossing chickens, animated `>>>` boost pads, ribboned gift item boxes (`Turbo`, `Shield`, `Cake`, yellow `Banana` peel), brake/reverse kart lights, procedural BGM/engine audio, and AI difficulties (`Beginner`, `Intermediate`, `Expert`).
   - Import any real-world street loop (`.gpx` / `.geojson` exported from OpenStreetMap via `brouter.de` or `geojson.io`) directly in-game via **Racer & Track → `+ Import OSM / GPX`** (see [assets/tracks/README.md](assets/tracks/README.md)).
+  - Extract left/right shop & house building facades or generate GPS-tagged real-street tracks directly from 360° equirectangular photos via `tools/extract_360_facades.py`, and customize building fronts/side-wall ads under `assets/buildings/`.
 - **Graphical Sponsor Banner Manager & Automatic LAN/HTTP Sync**:
   - Manage billboards directly inside the game (**Main Menu → `Sponsor Banners (Host)`** or **LAN Multiplayer → `Manage Banners`**): upload multiple PNG/JPG/WebP images, drag-and-drop, preview, remove, set rotation speed, and auto-sync to all LAN clients.
   - Also supports optional HTTP manifest sync (`MMKART_BANNER_URL` / `assets/banners/config.json`).
@@ -55,16 +58,16 @@ cargo run --release
 ```
 
 ### Android
-See [android/README.md](android/README.md) and [android/build_android.ps1](android/build_android.ps1).
+See [android/README.md](android/README.md), [android/build_android.ps1](android/build_android.ps1), or download the prebuilt `MMKart-Android-APK` artifact from the **Build Android APK** GitHub Actions workflow.
 
 ## Controls & Gamepad
 
-MMKart supports **Keyboard**, **Xbox/PlayStation/Generic Gamepads**, and **Touch Controls**. Open **Controls & Gamepad** from the Main Menu or **Racer & Track** screen to switch presets (`Standard RT/LT` or `Classic A/B`), adjust stick deadzone/sensitivity/invert, or rebind any key or controller button.
+MMKart supports **Keyboard**, **Xbox/PlayStation/Generic Gamepads**, and **Touch Controls** (including an interactive rotating steering wheel that can be placed on the left or right side of the screen). Open **Controls & Gamepad** from the Main Menu or **Racer & Track** screen to switch presets (`Standard RT/LT` or `Classic A/B`), adjust stick deadzone/sensitivity/invert, or rebind any key or controller button.
 
 | Action | Desktop Key | Gamepad (Standard) | Touch / Mobile |
 | :--- | :--- | :--- | :--- |
 | Accelerate / Brake | `W` / `S` or `Up` / `Down` | `RT` / `LT` (or `A` / `B` in Classic) | `GAS` / `BRAKE` |
-| Steer Left / Right | `A` / `D` or `Left` / `Right` | `Left Stick` / `D-Pad` | `LEFT` / `RIGHT` |
+| Steer Left / Right | `A` / `D` or `Left` / `Right` | `Left Stick` / `D-Pad` | Interactive Steering Wheel |
 | Drift (hold in turn, release for Mini-Turbo) | `Shift` or `Space` | `RB` / `R1` | `DRIFT` |
 | Use Item | `E` or `F` | `X` / `Square` | `ITEM` |
 | Toggle First-Person Cockpit / Chase View | `V` or `C` | `Y` / `Triangle` | `View [V]` button |
