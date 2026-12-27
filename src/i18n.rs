@@ -1,6 +1,6 @@
 use crate::controls::{ControlAction, GamepadPreset};
 use crate::kart::ItemKind;
-use crate::state::{CameraMode, CharacterId, DifficultyLevel, Language};
+use crate::state::{CameraMode, CharacterId, DifficultyLevel, Language, WeatherKind};
 
 /// Returns the English or Indonesian string depending on the active language.
 /// All UI strings stay pure ASCII so Bevy's built-in font renders cleanly without missing-glyph boxes.
@@ -86,6 +86,14 @@ pub fn character_desc(lang: Language, ch: CharacterId) -> &'static str {
     }
 }
 
+pub fn weather_label(lang: Language, weather: WeatherKind) -> &'static str {
+    match weather {
+        WeatherKind::Clear => tr(lang, "Clear", "Cerah"),
+        WeatherKind::Rain => tr(lang, "Rain", "Hujan"),
+        WeatherKind::Snow => tr(lang, "Snow", "Salju"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -133,6 +141,10 @@ mod tests {
             }
             for ch in CharacterId::all() {
                 let s = character_desc(lang, *ch);
+                assert!(!s.is_empty() && s.is_ascii());
+            }
+            for w in [WeatherKind::Clear, WeatherKind::Rain, WeatherKind::Snow] {
+                let s = weather_label(lang, w);
                 assert!(!s.is_empty() && s.is_ascii());
             }
         }

@@ -1,6 +1,8 @@
 use bevy::prelude::*;
 
-use crate::character::models::{KartWheel, ShieldBubble, SteeringWheel};
+use crate::character::models::{
+    KartBrakeLight, KartLightMaterials, KartReverseLight, KartWheel, ShieldBubble, SteeringWheel,
+};
 use crate::controls::{ControlAction, ControlSettings};
 use crate::kart::{Kart, KartInput, LocalPlayerKart, RaceClock, RemotePlayerKart, TouchInputState};
 use crate::state::{AppState, RaceEntryResult, RaceResults, RaceSettings};
@@ -111,6 +113,10 @@ pub fn step_kart_kinematics(
         kart.spin_timer = (kart.spin_timer - dt).max(0.0);
         kart.speed *= (1.0 - 4.5 * dt).max(0.0);
     }
+    if kart.puddle_cooldown > 0.0 {
+        kart.puddle_cooldown = (kart.puddle_cooldown - dt).max(0.0);
+    }
+    kart.braking = input.throttle < -0.05;
 
     // Drift state & mini-turbo release (hysteresis: >13 to enter, >8 to sustain)
     let can_drift = if kart.drift_dir != 0.0 {
@@ -186,6 +192,7 @@ pub fn step_kart_kinematics(
         kart.speed = (kart.speed - 28.0 * dt).max(top_speed);
     }
     kart.speed = kart.speed.clamp(-11.0, BOOST_TOP_SPEED);
+    kart.reversing = kart.speed < -0.25 || (input.throttle < -0.05 && kart.speed <= 0.6);
 
     // Move along heading (-Z forward at yaw = 0)
     let forward_xz = Vec3::new(-kart.yaw.sin(), 0.0, -kart.yaw.cos());
@@ -418,9 +425,18 @@ pub fn step_all_karts(
 pub fn animate_kart_parts(
     karts: Query<(&Kart, &Children)>,
     children_query: Query<&Children>,
+    light_mats: Option<Res<KartLightMaterials>>,
     mut wheels: Query<(&KartWheel, &mut Transform), Without<SteeringWheel>>,
     mut steer_wheels: Query<&mut Transform, (With<SteeringWheel>, Without<KartWheel>)>,
     mut shields: Query<&mut Visibility, With<ShieldBubble>>,
+    mut brake_lights: Query<
+        &mut MeshMaterial3d<StandardMaterial>,
+        (With<KartBrakeLight>, Without<KartReverseLight>),
+    >,
+    mut rev_lights: Query<
+        &mut MeshMaterial3d<StandardMaterial>,
+        (With<KartReverseLight>, Without<KartBrakeLight>),
+    >,
 ) {
     for (kart, children) in &karts {
         for child in children.iter() {
@@ -442,6 +458,22 @@ pub fn animate_kart_parts(
                 } else {
                     Visibility::Hidden
                 };
+            }
+            if let Some(ref mats) = light_mats {
+                if let Ok(mut mat) = brake_lights.get_mut(child) {
+                    mat.0 = if kart.braking || kart.reversing {
+                        mats.brake_on.clone()
+                    } else {
+                        mats.brake_off.clone()
+                    };
+                }
+                if let Ok(mut mat) = rev_lights.get_mut(child) {
+                    mat.0 = if kart.reversing {
+                        mats.reverse_on.clone()
+                    } else {
+                        mats.reverse_off.clone()
+                    };
+                }
             }
             // Also check nested children if any
             if let Ok(grand) = children_query.get(child) {
@@ -506,5 +538,29 @@ mod tests {
         step_kart_kinematics(&mut kart, &mut tf, &input, &spline, 3, 1.0, 1.0, 1.0 / 30.0);
         let proj = spline.project_point(tf.translation);
         assert!(proj.lateral.abs() <= proj.road_half_width + 4.9);
+    }
+
+    #[test]
+    fn kart_braking_and_reversing_flags_activate_lights() {
+        let spline = TrackSpline::for_track(TrackId::MeadowCircuit);
+        let mut tf = spline.grid_transform(0);
+        let mut kart = Kart::new(0, "Lights".into(), CharacterId::Tux, true, false);
+        kart.speed = 18.0;
+
+        let brake_input = KartInput {
+            throttle: -1.0,
+            steer: 0.0,
+            drift: false,
+            use_item: false,
+        };
+        step_kart_kinematics(&mut kart, &mut tf, &brake_input, &spline, 3, 1.0, 1.0, 1.0 / 30.0);
+        assert!(kart.braking, "brake input should illuminate brake lights");
+        assert!(!kart.reversing, "moving forward while braking should not enable reverse lamp yet");
+
+        kart.speed = 0.0;
+        for _ in 0..10 {
+            step_kart_kinematics(&mut kart, &mut tf, &brake_input, &spline, 3, 1.5, 1.0, 1.0 / 30.0);
+        }
+        assert!(kart.reversing && kart.braking, "reversing should illuminate both brake and reverse lights");
     }
 }

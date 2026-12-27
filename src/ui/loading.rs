@@ -1,7 +1,7 @@
 use bevy::prelude::*;
 
-use crate::i18n::tr;
-use crate::state::{LoadingEntity, RaceSettings};
+use crate::i18n::{tr, weather_label};
+use crate::state::{ActiveWeather, LoadingEntity, RaceSettings};
 use crate::track::osm_import::CustomTrackStore;
 use crate::track::TrackLoadState;
 use crate::ui::{
@@ -24,6 +24,7 @@ pub struct LoadingBarFill;
 pub fn setup_loading_screen(
     mut commands: Commands,
     settings: Res<RaceSettings>,
+    weather: Res<ActiveWeather>,
     custom_tracks: Res<CustomTrackStore>,
     load_state: Res<TrackLoadState>,
 ) {
@@ -98,12 +99,14 @@ pub fn setup_loading_screen(
 
                 card.spawn((
                     Text::new(format!(
-                        "{}: {}",
+                        "{}: {}  |  {}: {}",
                         tr(lang, "Loading Track", "Memuat Lintasan"),
-                        track_name
+                        track_name,
+                        tr(lang, "Weather", "Cuaca"),
+                        weather_label(lang, weather.0)
                     )),
                     TextFont {
-                        font_size: 16.0,
+                        font_size: 15.0,
                         ..default()
                     },
                     TextColor(TEXT_PRIMARY),

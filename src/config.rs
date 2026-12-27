@@ -25,6 +25,8 @@ pub struct SavedProfile {
     pub language: Language,
     #[serde(default = "default_true")]
     pub audio_enabled: bool,
+    #[serde(default)]
+    pub touch_steer_right: bool,
 }
 
 impl Default for SavedProfile {
@@ -39,6 +41,7 @@ impl Default for SavedProfile {
             difficulty: DifficultyLevel::default(),
             language: Language::default(),
             audio_enabled: true,
+            touch_steer_right: false,
         }
     }
 }
@@ -70,6 +73,7 @@ pub fn save_profile(
         difficulty: settings.difficulty,
         language: settings.language,
         audio_enabled: settings.audio_enabled,
+        touch_steer_right: settings.touch_steer_right,
     };
     if let Ok(json) = serde_json::to_string_pretty(&profile) {
         let _ = std::fs::write(profile_path(), json);

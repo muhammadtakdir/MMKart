@@ -1,4 +1,5 @@
 use bevy::prelude::*;
+use rand::Rng;
 use serde::{Deserialize, Serialize};
 
 #[derive(States, Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -209,6 +210,27 @@ impl Language {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+pub enum WeatherKind {
+    #[default]
+    Clear,
+    Rain,
+    Snow,
+}
+
+impl WeatherKind {
+    pub fn random() -> Self {
+        match rand::thread_rng().gen_range(0..3) {
+            0 => WeatherKind::Clear,
+            1 => WeatherKind::Rain,
+            _ => WeatherKind::Snow,
+        }
+    }
+}
+
+#[derive(Resource, Debug, Clone, Copy, Default)]
+pub struct ActiveWeather(pub WeatherKind);
+
 #[derive(Resource, Debug, Clone)]
 pub struct RaceSettings {
     pub player_name: String,
@@ -217,6 +239,7 @@ pub struct RaceSettings {
     pub total_karts: usize,
     pub total_laps: u8,
     pub touch_controls: bool,
+    pub touch_steer_right: bool,
     pub camera_mode: CameraMode,
     pub difficulty: DifficultyLevel,
     pub language: Language,
@@ -234,6 +257,7 @@ impl Default for RaceSettings {
             total_karts: 6,
             total_laps: 3,
             touch_controls: cfg!(target_os = "android"),
+            touch_steer_right: false,
             camera_mode: CameraMode::ThirdPerson,
             difficulty: DifficultyLevel::default(),
             language: Language::default(),

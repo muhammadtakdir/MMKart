@@ -1,40 +1,30 @@
-# Building MMKart for Android (APK)
+# Building MM Kart for Android (APK)
 
-MMKart includes a Bevy Android entrypoint in `src/lib.rs` (`#[cfg(target_os = "android")] #[bevy::prelude::bevy_main]`), `crate-type = ["cdylib", "rlib"]` in `Cargo.toml`, and built-in on-screen touch controls (`Touch Controls: On`, enabled automatically on Android).
+MM Kart uses Bevy's `GameActivity` (`androidx.games:games-activity:3.0.5`) entrypoint in `src/lib.rs` (`#[cfg(target_os = "android")] #[bevy::prelude::bevy_main]`), `crate-type = ["cdylib", "rlib"]` in `Cargo.toml`, and multi-touch steering wheel + gas/brake HUD controls (`Touch Controls: On` enabled automatically on Android).
 
-## Prerequisites
+## Option 1: Build & Download APK Automatically on GitHub Actions (Recommended)
 
-1. Install Android Studio / Android SDK + NDK (r25c or newer recommended).
-2. Add Rust Android targets:
+This repository includes `.github/workflows/android-apk.yml`, which compiles `libmmkart.so` (`arm64-v8a`) and packages a ready-to-install debug APK on every push to `main` (or when triggered manually):
+
+1. Open your repository on GitHub and click the **Actions** tab.
+2. Select **Build Android APK** -> click the latest completed run (or **Run workflow**).
+3. Under **Artifacts**, download **MMKart-Android-APK** (contains `app-debug.apk`).
+4. Copy `app-debug.apk` to your Android phone (`arm64-v8a`, Android 8.0+) and tap to install (allow install from unknown sources if prompted).
+
+## Option 2: Build Locally
+
+1. Install Android Studio / Android SDK (API 35) + NDK + JDK 17 + Gradle 8.10.
+2. Add the Rust Android target and `cargo-ndk`:
    ```bash
-   rustup target add aarch64-linux-android armv7-linux-androideabi
-   ```
-3. Install `cargo-ndk`:
-   ```bash
+   rustup target add aarch64-linux-android
    cargo install cargo-ndk
    ```
-
-## Step 1: Compile `libmmkart.so`
-
-Run the helper script from the repository root:
-
-```powershell
-.\android\build_android.ps1
-```
-
-Or manually:
-
-```bash
-cargo ndk -t arm64-v8a -o android/app/src/main/jniLibs build --release
-```
-
-## Step 2: Package the APK
-
-1. Clone or copy Bevy's official `android_example` Gradle wrapper (`https://github.com/bevyengine/bevy/tree/main/examples/mobile/android_example`) into `android/`.
-2. Set `android:label="MMKart"` and ensure `System.loadLibrary("mmkart")` (or `GameActivity` meta-data `android.app.lib_name` = `mmkart`) matches `Cargo.toml`'s `[package] name = "mmkart"`.
-3. Build and install via Gradle + ADB:
+3. Compile `libmmkart.so` + copy `libc++_shared.so`:
+   ```powershell
+   .\android\build_android.ps1
+   ```
+4. Build the APK with Gradle:
    ```bash
-   cd android
-   ./gradlew assembleRelease
-   adb install -r app/build/outputs/apk/release/app-release.apk
+   gradle -p android assembleDebug
+   adb install -r android/app/build/outputs/apk/debug/app-debug.apk
    ```

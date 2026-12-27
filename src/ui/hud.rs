@@ -1,13 +1,95 @@
+use bevy::asset::RenderAssetUsages;
 use bevy::prelude::*;
+use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
-use crate::i18n::{camera_label, item_label, tr};
+use crate::character::custom::CustomHumanConfig;
+use crate::config::save_profile;
+use crate::controls::ControlSettings;
+use crate::i18n::{camera_label, item_label, tr, weather_label};
 use crate::kart::{Kart, LocalPlayerKart, RaceClock, TouchInputState};
 use crate::network::LanSession;
-use crate::state::{AppState, MenuEntity, RaceEntity, RaceResults, RaceSettings};
+use crate::state::{ActiveWeather, AppState, MenuEntity, RaceEntity, RaceResults, RaceSettings};
 use crate::ui::{
     spawn_compact_button, ButtonTone, ACCENT_RED, BG_CARD, BG_CONTROL, BG_PANEL, BORDER_HAIRLINE,
     SEMANTIC_AMBER, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
 };
+
+#[derive(Resource, Default)]
+pub struct TouchWheelTexture(pub Handle<Image>);
+
+pub fn init_touch_wheel_texture(
+    mut images: ResMut<Assets<Image>>,
+    mut store: ResMut<TouchWheelTexture>,
+) {
+    let size = 160u32;
+    let cx = size as f32 * 0.5;
+    let cy = size as f32 * 0.5;
+    let mut data = vec![0u8; (size * size * 4) as usize];
+
+    for y in 0..size {
+        for x in 0..size {
+            let dx = x as f32 + 0.5 - cx;
+            let dy = y as f32 + 0.5 - cy;
+            let r = (dx * dx + dy * dy).sqrt();
+            let idx = ((y * size + x) * 4) as usize;
+
+            let in_rim = (52.0..=74.0).contains(&r);
+            let in_hub = r <= 20.0;
+            let in_left_spoke = (-54.0..=-16.0).contains(&dx) && dy.abs() <= 7.5;
+            let in_right_spoke = (16.0..=54.0).contains(&dx) && dy.abs() <= 7.5;
+            let in_bot_spoke = dx.abs() <= 7.5 && (16.0..=54.0).contains(&dy);
+
+            if in_rim {
+                // Red racing top-center stripe
+                if dy < -48.0 && dx.abs() <= 9.0 {
+                    data[idx] = 235;
+                    data[idx + 1] = 52;
+                    data[idx + 2] = 48;
+                    data[idx + 3] = 245;
+                } else if r < 55.0 || r > 71.0 {
+                    data[idx] = 95;
+                    data[idx + 1] = 104;
+                    data[idx + 2] = 118;
+                    data[idx + 3] = 240;
+                } else {
+                    data[idx] = 28;
+                    data[idx + 1] = 32;
+                    data[idx + 2] = 40;
+                    data[idx + 3] = 240;
+                }
+            } else if in_hub {
+                if r <= 12.0 {
+                    data[idx] = 224;
+                    data[idx + 1] = 58;
+                    data[idx + 2] = 54;
+                    data[idx + 3] = 245;
+                } else {
+                    data[idx] = 74;
+                    data[idx + 1] = 82;
+                    data[idx + 2] = 96;
+                    data[idx + 3] = 245;
+                }
+            } else if in_left_spoke || in_right_spoke || in_bot_spoke {
+                data[idx] = 110;
+                data[idx + 1] = 118;
+                data[idx + 2] = 132;
+                data[idx + 3] = 235;
+            }
+        }
+    }
+
+    store.0 = images.add(Image::new(
+        Extent3d {
+            width: size,
+            height: size,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        data,
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
+    ));
+}
 
 #[derive(Component)]
 pub struct HudRoot;
@@ -31,14 +113,21 @@ pub struct HudCountdownText;
 pub struct HudCameraLabel;
 
 #[derive(Component)]
+pub struct HudWeatherText;
+
+#[derive(Component)]
 pub struct HudItemText;
 
 #[derive(Component)]
 pub struct HudDriftFill;
 
 #[derive(Component)]
+pub struct TouchSteeringWheelVisual;
+
+#[derive(Component)]
 pub enum HudBtn {
     ToggleCamera,
+    ToggleTouchSide,
     ExitToMenu,
 }
 
@@ -58,7 +147,21 @@ pub enum FinishBtn {
     MainMenu,
 }
 
-pub fn setup_hud(mut commands: Commands, settings: Res<RaceSettings>) {
+pub fn setup_hud(
+    mut commands: Commands,
+    settings: Res<RaceSettings>,
+    weather: Res<ActiveWeather>,
+    wheel_tex: Res<TouchWheelTexture>,
+) {
+    spawn_hud_ui(&mut commands, &settings, &weather, &wheel_tex);
+}
+
+fn spawn_hud_ui(
+    commands: &mut Commands,
+    settings: &RaceSettings,
+    weather: &ActiveWeather,
+    wheel_tex: &TouchWheelTexture,
+) {
     let lang = settings.language;
 
     commands
@@ -68,7 +171,7 @@ pub fn setup_hud(mut commands: Commands, settings: Res<RaceSettings>) {
             Node {
                 width: Val::Percent(100.0),
                 height: Val::Percent(100.0),
-                padding: UiRect::all(Val::Px(20.0)),
+                padding: UiRect::all(Val::Px(16.0)),
                 flex_direction: FlexDirection::Column,
                 justify_content: JustifyContent::SpaceBetween,
                 ..default()
@@ -86,7 +189,7 @@ pub fn setup_hud(mut commands: Commands, settings: Res<RaceSettings>) {
                 // Top-left: Position, Lap, Timer
                 top.spawn((
                     Node {
-                        padding: UiRect::all(Val::Px(14.0)),
+                        padding: UiRect::all(Val::Px(12.0)),
                         flex_direction: FlexDirection::Column,
                         row_gap: Val::Px(4.0),
                         border: UiRect::all(Val::Px(1.0)),
@@ -101,7 +204,7 @@ pub fn setup_hud(mut commands: Commands, settings: Res<RaceSettings>) {
                         HudPosText,
                         Text::new("POS 1 / 6"),
                         TextFont {
-                            font_size: 24.0,
+                            font_size: 22.0,
                             ..default()
                         },
                         TextColor(TEXT_PRIMARY),
@@ -110,7 +213,7 @@ pub fn setup_hud(mut commands: Commands, settings: Res<RaceSettings>) {
                         HudLapText,
                         Text::new(format!("{} 1 / {}", tr(lang, "Lap", "Putaran"), settings.total_laps)),
                         TextFont {
-                            font_size: 15.0,
+                            font_size: 14.5,
                             ..default()
                         },
                         TextColor(TEXT_SECONDARY),
@@ -119,14 +222,14 @@ pub fn setup_hud(mut commands: Commands, settings: Res<RaceSettings>) {
                         HudTimeText,
                         Text::new("00:00.00"),
                         TextFont {
-                            font_size: 14.0,
+                            font_size: 13.5,
                             ..default()
                         },
                         TextColor(TEXT_MUTED),
                     ));
                 });
 
-                // Top-center: Countdown & Camera badge
+                // Top-center: Camera + Weather badges & Countdown
                 top.spawn(Node {
                     flex_direction: FlexDirection::Column,
                     align_items: AlignItems::Center,
@@ -135,26 +238,62 @@ pub fn setup_hud(mut commands: Commands, settings: Res<RaceSettings>) {
                 })
                 .with_children(|center| {
                     center
-                        .spawn((
-                            Node {
-                                padding: UiRect::axes(Val::Px(12.0), Val::Px(6.0)),
-                                border: UiRect::all(Val::Px(1.0)),
-                                ..default()
-                            },
-                            BackgroundColor(BG_PANEL),
-                            BorderColor(BORDER_HAIRLINE),
-                            BorderRadius::all(Val::Px(8.0)),
-                        ))
-                        .with_children(|b| {
-                            b.spawn((
-                                HudCameraLabel,
-                                Text::new(camera_label(lang, settings.camera_mode)),
-                                TextFont {
-                                    font_size: 13.0,
-                                    ..default()
-                                },
-                                TextColor(TEXT_SECONDARY),
-                            ));
+                        .spawn(Node {
+                            flex_direction: FlexDirection::Row,
+                            column_gap: Val::Px(8.0),
+                            align_items: AlignItems::Center,
+                            ..default()
+                        })
+                        .with_children(|badges| {
+                            badges
+                                .spawn((
+                                    Node {
+                                        padding: UiRect::axes(Val::Px(10.0), Val::Px(5.0)),
+                                        border: UiRect::all(Val::Px(1.0)),
+                                        ..default()
+                                    },
+                                    BackgroundColor(BG_PANEL),
+                                    BorderColor(BORDER_HAIRLINE),
+                                    BorderRadius::all(Val::Px(8.0)),
+                                ))
+                                .with_children(|b| {
+                                    b.spawn((
+                                        HudCameraLabel,
+                                        Text::new(camera_label(lang, settings.camera_mode)),
+                                        TextFont {
+                                            font_size: 12.5,
+                                            ..default()
+                                        },
+                                        TextColor(TEXT_SECONDARY),
+                                    ));
+                                });
+
+                            badges
+                                .spawn((
+                                    Node {
+                                        padding: UiRect::axes(Val::Px(10.0), Val::Px(5.0)),
+                                        border: UiRect::all(Val::Px(1.0)),
+                                        ..default()
+                                    },
+                                    BackgroundColor(BG_PANEL),
+                                    BorderColor(BORDER_HAIRLINE),
+                                    BorderRadius::all(Val::Px(8.0)),
+                                ))
+                                .with_children(|b| {
+                                    b.spawn((
+                                        HudWeatherText,
+                                        Text::new(format!(
+                                            "{}: {}",
+                                            tr(lang, "Weather", "Cuaca"),
+                                            weather_label(lang, weather.0)
+                                        )),
+                                        TextFont {
+                                            font_size: 12.5,
+                                            ..default()
+                                        },
+                                        TextColor(Color::srgb(0.55, 0.85, 0.98)),
+                                    ));
+                                });
                         });
 
                     center.spawn((
@@ -168,11 +307,11 @@ pub fn setup_hud(mut commands: Commands, settings: Res<RaceSettings>) {
                     ));
                 });
 
-                // Top-right: Item box + View toggle + Menu
+                // Top-right: Item box + View toggle + Wheel side toggle (mobile) + Menu
                 top.spawn(Node {
                     flex_direction: FlexDirection::Column,
                     align_items: AlignItems::FlexEnd,
-                    row_gap: Val::Px(8.0),
+                    row_gap: Val::Px(6.0),
                     ..default()
                 })
                 .with_children(|right| {
@@ -180,7 +319,7 @@ pub fn setup_hud(mut commands: Commands, settings: Res<RaceSettings>) {
                         .spawn((
                             Node {
                                 min_width: Val::Px(132.0),
-                                padding: UiRect::all(Val::Px(12.0)),
+                                padding: UiRect::all(Val::Px(10.0)),
                                 justify_content: JustifyContent::Center,
                                 border: UiRect::all(Val::Px(1.0)),
                                 ..default()
@@ -194,7 +333,7 @@ pub fn setup_hud(mut commands: Commands, settings: Res<RaceSettings>) {
                                 HudItemText,
                                 Text::new(tr(lang, "NO ITEM", "KOSONG")),
                                 TextFont {
-                                    font_size: 15.0,
+                                    font_size: 14.5,
                                     ..default()
                                 },
                                 TextColor(SEMANTIC_AMBER),
@@ -203,8 +342,10 @@ pub fn setup_hud(mut commands: Commands, settings: Res<RaceSettings>) {
 
                     right
                         .spawn(Node {
-                            column_gap: Val::Px(8.0),
+                            column_gap: Val::Px(6.0),
                             flex_direction: FlexDirection::Row,
+                            flex_wrap: FlexWrap::Wrap,
+                            justify_content: JustifyContent::FlexEnd,
                             ..default()
                         })
                         .with_children(|btns| {
@@ -214,6 +355,18 @@ pub fn setup_hud(mut commands: Commands, settings: Res<RaceSettings>) {
                                 ButtonTone::Secondary,
                                 HudBtn::ToggleCamera,
                             );
+                            if settings.touch_controls {
+                                spawn_compact_button(
+                                    btns,
+                                    if settings.touch_steer_right {
+                                        tr(lang, "Wheel: R", "Setir: Kanan")
+                                    } else {
+                                        tr(lang, "Wheel: L", "Setir: Kiri")
+                                    },
+                                    ButtonTone::Secondary,
+                                    HudBtn::ToggleTouchSide,
+                                );
+                            }
                             spawn_compact_button(
                                 btns,
                                 "Menu",
@@ -224,7 +377,7 @@ pub fn setup_hud(mut commands: Commands, settings: Res<RaceSettings>) {
                 });
             });
 
-            // Bottom area: Touch controls OR desktop telemetry + hints
+            // Bottom area: Mobile steering wheel + gas/brake pedals OR desktop hints + telemetry
             root.spawn(Node {
                 width: Val::Percent(100.0),
                 justify_content: JustifyContent::SpaceBetween,
@@ -233,16 +386,15 @@ pub fn setup_hud(mut commands: Commands, settings: Res<RaceSettings>) {
             })
             .with_children(|bottom| {
                 if settings.touch_controls {
-                    bottom
-                        .spawn(Node {
-                            column_gap: Val::Px(10.0),
-                            flex_direction: FlexDirection::Row,
-                            ..default()
-                        })
-                        .with_children(|pad| {
-                            spawn_touch_pad(pad, tr(lang, "LEFT", "KIRI"), TouchControlBtn::Left, false);
-                            spawn_touch_pad(pad, tr(lang, "RIGHT", "KANAN"), TouchControlBtn::Right, false);
-                        });
+                    if settings.touch_steer_right {
+                        spawn_pedals_cluster(bottom, lang);
+                        spawn_speed_card(bottom);
+                        spawn_steering_wheel_widget(bottom, &wheel_tex.0);
+                    } else {
+                        spawn_steering_wheel_widget(bottom, &wheel_tex.0);
+                        spawn_speed_card(bottom);
+                        spawn_pedals_cluster(bottom, lang);
+                    }
                 } else {
                     bottom
                         .spawn((
@@ -269,80 +421,171 @@ pub fn setup_hud(mut commands: Commands, settings: Res<RaceSettings>) {
                                 TextColor(TEXT_MUTED),
                             ));
                         });
+                    spawn_speed_card(bottom);
                 }
+            });
+        });
+}
 
-                bottom
-                    .spawn(Node {
-                        flex_direction: FlexDirection::Column,
-                        align_items: AlignItems::FlexEnd,
-                        row_gap: Val::Px(8.0),
+fn spawn_speed_card(parent: &mut ChildSpawnerCommands) {
+    parent
+        .spawn((
+            Node {
+                width: Val::Px(170.0),
+                padding: UiRect::all(Val::Px(10.0)),
+                flex_direction: FlexDirection::Column,
+                row_gap: Val::Px(6.0),
+                border: UiRect::all(Val::Px(1.0)),
+                ..default()
+            },
+            BackgroundColor(BG_PANEL),
+            BorderColor(BORDER_HAIRLINE),
+            BorderRadius::all(Val::Px(10.0)),
+        ))
+        .with_children(|speed_card| {
+            speed_card.spawn((
+                HudSpeedText,
+                Text::new("0 KM/H"),
+                TextFont {
+                    font_size: 20.0,
+                    ..default()
+                },
+                TextColor(TEXT_PRIMARY),
+            ));
+            speed_card
+                .spawn((
+                    Node {
+                        width: Val::Percent(100.0),
+                        height: Val::Px(6.0),
                         ..default()
-                    })
-                    .with_children(|right_bottom| {
-                        // Speed + drift bar card
-                        right_bottom
+                    },
+                    BackgroundColor(BG_CARD),
+                    BorderRadius::all(Val::Px(3.0)),
+                ))
+                .with_children(|bar| {
+                    bar.spawn((
+                        HudDriftFill,
+                        Node {
+                            width: Val::Percent(0.0),
+                            height: Val::Percent(100.0),
+                            ..default()
+                        },
+                        BackgroundColor(SEMANTIC_AMBER),
+                        BorderRadius::all(Val::Px(3.0)),
+                    ));
+                });
+        });
+}
+
+fn spawn_steering_wheel_widget(parent: &mut ChildSpawnerCommands, wheel_tex: &Handle<Image>) {
+    parent
+        .spawn((
+            Node {
+                width: Val::Px(156.0),
+                height: Val::Px(156.0),
+                position_type: PositionType::Relative,
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                ..default()
+            },
+        ))
+        .with_children(|box_node| {
+            box_node.spawn((
+                TouchSteeringWheelVisual,
+                ImageNode::new(wheel_tex.clone()),
+                Node {
+                    width: Val::Px(152.0),
+                    height: Val::Px(152.0),
+                    ..default()
+                },
+            ));
+
+            // Invisible left & right touch halves overlaid on top of the steering wheel
+            box_node
+                .spawn(Node {
+                    position_type: PositionType::Absolute,
+                    left: Val::Px(0.0),
+                    top: Val::Px(0.0),
+                    width: Val::Percent(100.0),
+                    height: Val::Percent(100.0),
+                    flex_direction: FlexDirection::Row,
+                    justify_content: JustifyContent::SpaceBetween,
+                    align_items: AlignItems::Stretch,
+                    ..default()
+                })
+                .with_children(|halves| {
+                    for (label, btn) in [("<", TouchControlBtn::Left), (">", TouchControlBtn::Right)] {
+                        halves
                             .spawn((
+                                Button,
+                                ButtonTone::Secondary,
+                                btn,
                                 Node {
-                                    width: Val::Px(180.0),
-                                    padding: UiRect::all(Val::Px(12.0)),
-                                    flex_direction: FlexDirection::Column,
-                                    row_gap: Val::Px(6.0),
-                                    border: UiRect::all(Val::Px(1.0)),
+                                    width: Val::Percent(50.0),
+                                    height: Val::Percent(100.0),
+                                    justify_content: JustifyContent::Center,
+                                    align_items: AlignItems::FlexEnd,
+                                    padding: UiRect::bottom(Val::Px(6.0)),
                                     ..default()
                                 },
-                                BackgroundColor(BG_PANEL),
-                                BorderColor(BORDER_HAIRLINE),
-                                BorderRadius::all(Val::Px(10.0)),
+                                BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.01)),
                             ))
-                            .with_children(|speed_card| {
-                                speed_card.spawn((
-                                    HudSpeedText,
-                                    Text::new("0 KM/H"),
+                            .with_children(|b| {
+                                b.spawn((
+                                    Text::new(label),
                                     TextFont {
-                                        font_size: 22.0,
+                                        font_size: 16.0,
                                         ..default()
                                     },
-                                    TextColor(TEXT_PRIMARY),
+                                    TextColor(Color::srgba(0.95, 0.96, 0.98, 0.72)),
                                 ));
-                                speed_card
-                                    .spawn((
-                                        Node {
-                                            width: Val::Percent(100.0),
-                                            height: Val::Px(6.0),
-                                            ..default()
-                                        },
-                                        BackgroundColor(BG_CARD),
-                                        BorderRadius::all(Val::Px(3.0)),
-                                    ))
-                                    .with_children(|bar| {
-                                        bar.spawn((
-                                            HudDriftFill,
-                                            Node {
-                                                width: Val::Percent(0.0),
-                                                height: Val::Percent(100.0),
-                                                ..default()
-                                            },
-                                            BackgroundColor(SEMANTIC_AMBER),
-                                            BorderRadius::all(Val::Px(3.0)),
-                                        ));
-                                    });
                             });
+                    }
+                });
+        });
+}
 
-                        if settings.touch_controls {
-                            right_bottom
-                                .spawn(Node {
-                                    column_gap: Val::Px(8.0),
-                                    flex_direction: FlexDirection::Row,
-                                    ..default()
-                                })
-                                .with_children(|pad| {
-                                    spawn_touch_pad(pad, "ITEM", TouchControlBtn::Item, false);
-                                    spawn_touch_pad(pad, "DRIFT", TouchControlBtn::Drift, false);
-                                    spawn_touch_pad(pad, tr(lang, "BRAKE", "REM"), TouchControlBtn::Brake, false);
-                                    spawn_touch_pad(pad, "GAS", TouchControlBtn::Gas, true);
-                                });
-                        }
-                    });
+fn spawn_pedals_cluster(parent: &mut ChildSpawnerCommands, lang: crate::state::Language) {
+    parent
+        .spawn(Node {
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::Center,
+            row_gap: Val::Px(8.0),
+            ..default()
+        })
+        .with_children(|col| {
+            col.spawn(Node {
+                column_gap: Val::Px(8.0),
+                flex_direction: FlexDirection::Row,
+                ..default()
+            })
+            .with_children(|row| {
+                spawn_touch_pad(row, "ITEM", TouchControlBtn::Item, 74.0, 44.0, BG_CONTROL);
+                spawn_touch_pad(row, "DRIFT", TouchControlBtn::Drift, 74.0, 44.0, BG_CONTROL);
+            });
+
+            col.spawn(Node {
+                column_gap: Val::Px(10.0),
+                flex_direction: FlexDirection::Row,
+                ..default()
+            })
+            .with_children(|pedals| {
+                spawn_touch_pad(
+                    pedals,
+                    tr(lang, "BRAKE", "REM"),
+                    TouchControlBtn::Brake,
+                    72.0,
+                    82.0,
+                    Color::srgba(0.78, 0.20, 0.18, 0.92),
+                );
+                spawn_touch_pad(
+                    pedals,
+                    "GAS",
+                    TouchControlBtn::Gas,
+                    72.0,
+                    92.0,
+                    Color::srgba(0.14, 0.62, 0.30, 0.94),
+                );
             });
         });
 }
@@ -351,27 +594,25 @@ fn spawn_touch_pad(
     parent: &mut ChildSpawnerCommands,
     label: &str,
     btn: TouchControlBtn,
-    primary: bool,
+    width: f32,
+    height: f32,
+    bg_color: Color,
 ) {
     parent
         .spawn((
             Button,
-            if primary {
-                ButtonTone::Primary
-            } else {
-                ButtonTone::Secondary
-            },
+            ButtonTone::Secondary,
             btn,
             Node {
-                min_width: Val::Px(68.0),
-                min_height: Val::Px(54.0),
-                padding: UiRect::axes(Val::Px(10.0), Val::Px(8.0)),
+                min_width: Val::Px(width),
+                min_height: Val::Px(height),
+                padding: UiRect::axes(Val::Px(8.0), Val::Px(6.0)),
                 justify_content: JustifyContent::Center,
                 align_items: AlignItems::Center,
                 border: UiRect::all(Val::Px(1.0)),
                 ..default()
             },
-            BackgroundColor(if primary { ACCENT_RED } else { BG_CONTROL }),
+            BackgroundColor(bg_color),
             BorderColor(BORDER_HAIRLINE),
             BorderRadius::all(Val::Px(10.0)),
         ))
@@ -440,6 +681,7 @@ pub fn update_hud(
             Without<HudSpeedText>,
             Without<HudCountdownText>,
             Without<HudCameraLabel>,
+            Without<HudWeatherText>,
         ),
     >,
     mut drift_q: Query<&mut Node, With<HudDriftFill>>,
@@ -512,9 +754,15 @@ pub fn update_hud(
 }
 
 pub fn handle_hud_buttons(
+    mut commands: Commands,
     keys: Res<ButtonInput<KeyCode>>,
     interaction_q: Query<(&Interaction, &HudBtn), (Changed<Interaction>, With<Button>)>,
+    hud_roots: Query<Entity, With<HudRoot>>,
     mut settings: ResMut<RaceSettings>,
+    custom: Res<CustomHumanConfig>,
+    controls: Res<ControlSettings>,
+    weather: Res<ActiveWeather>,
+    wheel_tex: Res<TouchWheelTexture>,
     mut lan: ResMut<LanSession>,
     mut next_state: ResMut<NextState<AppState>>,
 ) {
@@ -524,6 +772,8 @@ pub fn handle_hud_buttons(
         return;
     }
 
+    let mut rebuild_hud = false;
+
     for (interaction, btn) in &interaction_q {
         if *interaction != Interaction::Pressed {
             continue;
@@ -532,17 +782,32 @@ pub fn handle_hud_buttons(
             HudBtn::ToggleCamera => {
                 settings.camera_mode = settings.camera_mode.toggle();
             }
+            HudBtn::ToggleTouchSide => {
+                settings.touch_steer_right = !settings.touch_steer_right;
+                save_profile(&settings, &custom, &controls);
+                rebuild_hud = true;
+            }
             HudBtn::ExitToMenu => {
                 lan.leave_room();
                 next_state.set(AppState::MainMenu);
             }
         }
     }
+
+    if rebuild_hud {
+        for e in &hud_roots {
+            commands.entity(e).despawn();
+        }
+        spawn_hud_ui(&mut commands, &settings, &weather, &wheel_tex);
+    }
 }
 
 pub fn update_touch_controls(
+    time: Res<Time>,
+    touches: Res<Touches>,
     mut touch: ResMut<TouchInputState>,
-    touch_btns: Query<(&Interaction, &TouchControlBtn), With<Button>>,
+    touch_btns: Query<(&Interaction, &ComputedNode, &GlobalTransform, &TouchControlBtn), With<Button>>,
+    mut wheel_vis_q: Query<&mut Transform, With<TouchSteeringWheelVisual>>,
 ) {
     touch.left = false;
     touch.right = false;
@@ -550,18 +815,58 @@ pub fn update_touch_controls(
     touch.brake = false;
     touch.drift = false;
 
-    for (interaction, btn) in &touch_btns {
-        if *interaction != Interaction::Pressed {
+    for (interaction, computed, gtf, btn) in &touch_btns {
+        let mut active = *interaction == Interaction::Pressed;
+        let mut just_tapped = false;
+
+        let scale = computed.inverse_scale_factor;
+        let center = gtf.translation().truncate() * scale;
+        let half = computed.size * scale * 0.5;
+        if half.x > 1.0 && half.y > 1.0 {
+            for t in touches.iter() {
+                if (t.position() - center).abs().cmple(half).all() {
+                    active = true;
+                    break;
+                }
+            }
+            for t in touches.iter_just_pressed() {
+                if (t.position() - center).abs().cmple(half).all() {
+                    active = true;
+                    just_tapped = true;
+                    break;
+                }
+            }
+        }
+
+        if !active {
             continue;
         }
+
         match btn {
             TouchControlBtn::Left => touch.left = true,
             TouchControlBtn::Right => touch.right = true,
             TouchControlBtn::Gas => touch.gas = true,
             TouchControlBtn::Brake => touch.brake = true,
             TouchControlBtn::Drift => touch.drift = true,
-            TouchControlBtn::Item => touch.use_item_pressed = true,
+            TouchControlBtn::Item => {
+                if *interaction == Interaction::Pressed || just_tapped {
+                    touch.use_item_pressed = true;
+                }
+            }
         }
+    }
+
+    let target_angle = if touch.left && !touch.right {
+        0.58_f32
+    } else if touch.right && !touch.left {
+        -0.58_f32
+    } else {
+        0.0_f32
+    };
+    let alpha = (time.delta_secs() * 14.0).min(1.0);
+    for mut tf in &mut wheel_vis_q {
+        let target_rot = Quat::from_rotation_z(target_angle);
+        tf.rotation = tf.rotation.slerp(target_rot, alpha);
     }
 }
 

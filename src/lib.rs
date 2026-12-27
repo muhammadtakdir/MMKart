@@ -10,7 +10,9 @@ pub mod track;
 pub mod ui;
 
 use bevy::prelude::*;
-use bevy::render::settings::{Backends, RenderCreation, WgpuSettings};
+#[cfg(target_os = "windows")]
+use bevy::render::settings::Backends;
+use bevy::render::settings::{RenderCreation, WgpuSettings};
 use bevy::render::RenderPlugin;
 
 use crate::audio::GameAudioPlugin;
@@ -37,6 +39,7 @@ pub fn run_app() {
         selected_track: profile.selected_track,
         selected_character: profile.selected_character,
         touch_controls: profile.touch_controls,
+        touch_steer_right: profile.touch_steer_right,
         difficulty: profile.difficulty,
         language: profile.language,
         audio_enabled: profile.audio_enabled,

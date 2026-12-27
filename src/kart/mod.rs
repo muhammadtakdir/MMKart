@@ -7,7 +7,7 @@ use bevy::prelude::*;
 
 use crate::character::custom::CustomHumanConfig;
 use crate::character::face_texture::FaceTextureStore;
-use crate::character::models::spawn_kart_visuals;
+use crate::character::models::{spawn_kart_visuals, KartLightMaterials};
 use crate::kart::ai::drive_ai_karts;
 use crate::kart::camera::{toggle_camera_view_input, update_race_camera};
 use crate::kart::items::{
@@ -52,6 +52,9 @@ pub struct Kart {
     pub boost_timer: f32,
     pub shield_timer: f32,
     pub spin_timer: f32,
+    pub puddle_cooldown: f32,
+    pub braking: bool,
+    pub reversing: bool,
     pub lap: u8,
     pub sector_mask: u8,
     pub last_s: f32,
@@ -84,6 +87,9 @@ impl Kart {
             boost_timer: 0.0,
             shield_timer: 0.0,
             spin_timer: 0.0,
+            puddle_cooldown: 0.0,
+            braking: false,
+            reversing: false,
             lap: 1,
             sector_mask: 0b0001,
             last_s: 0.0,
@@ -173,6 +179,7 @@ impl Plugin for KartPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<TouchInputState>()
             .init_resource::<RaceClock>()
+            .add_systems(Startup, init_kart_light_materials)
             .add_systems(
                 Update,
                 (
@@ -190,6 +197,36 @@ impl Plugin for KartPlugin {
                     .run_if(in_state(AppState::Racing)),
             );
     }
+}
+
+pub fn init_kart_light_materials(
+    mut commands: Commands,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    commands.insert_resource(KartLightMaterials {
+        brake_off: materials.add(StandardMaterial {
+            base_color: Color::srgb(0.38, 0.06, 0.06),
+            perceptual_roughness: 0.4,
+            ..default()
+        }),
+        brake_on: materials.add(StandardMaterial {
+            base_color: Color::srgb(1.0, 0.16, 0.12),
+            emissive: LinearRgba::rgb(4.8, 0.24, 0.12),
+            unlit: true,
+            ..default()
+        }),
+        reverse_off: materials.add(StandardMaterial {
+            base_color: Color::srgb(0.36, 0.38, 0.40),
+            perceptual_roughness: 0.4,
+            ..default()
+        }),
+        reverse_on: materials.add(StandardMaterial {
+            base_color: Color::srgb(1.0, 0.98, 0.92),
+            emissive: LinearRgba::rgb(4.2, 4.1, 3.6),
+            unlit: true,
+            ..default()
+        }),
+    });
 }
 
 pub fn spawn_race_karts_and_items_for_track(

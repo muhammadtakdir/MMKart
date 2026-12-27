@@ -586,6 +586,7 @@ fn poll_lan_discovery_and_packets(
 }
 
 fn apply_kart_packet(kart: &mut Kart, rk: &mut RemotePlayerKart, pkt: &KartStatePacket) {
+    let prev_speed = kart.speed;
     rk.target_pos = Vec3::from_array(pkt.pos);
     rk.target_yaw = pkt.yaw;
     rk.target_speed = pkt.speed;
@@ -593,6 +594,8 @@ fn apply_kart_packet(kart: &mut Kart, rk: &mut RemotePlayerKart, pkt: &KartState
     kart.speed = pkt.speed;
     kart.yaw = pkt.yaw;
     kart.steer_visual = pkt.steer;
+    kart.reversing = pkt.speed < -0.25;
+    kart.braking = pkt.speed < prev_speed - 0.35 || kart.reversing;
     kart.lap = pkt.lap;
     kart.progress_s = pkt.progress_s;
     kart.drift_dir = pkt.drift;

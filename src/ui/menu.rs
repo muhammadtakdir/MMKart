@@ -28,6 +28,7 @@ pub enum MainMenuBtn {
     Controls,
     SponsorBanners,
     ToggleTouch,
+    ToggleTouchSide,
     ToggleCockpitDefault,
     ToggleAudio,
     ToggleLanguage,
@@ -320,6 +321,16 @@ fn spawn_main_menu_ui(
                         );
                         spawn_compact_button(
                             row,
+                            if settings.touch_steer_right {
+                                tr(lang, "Wheel: Right", "Setir: Kanan")
+                            } else {
+                                tr(lang, "Wheel: Left", "Setir: Kiri")
+                            },
+                            ButtonTone::Secondary,
+                            MainMenuBtn::ToggleTouchSide,
+                        );
+                        spawn_compact_button(
+                            row,
                             if settings.audio_enabled {
                                 tr(lang, "Audio: On", "Audio: Aktif")
                             } else {
@@ -433,6 +444,21 @@ pub fn handle_main_menu_actions(
                             tr(lang, "Touch: On", "Sentuh: Aktif")
                         } else {
                             tr(lang, "Touch: Off", "Sentuh: Mati")
+                        }
+                        .to_string();
+                    }
+                }
+            }
+            MainMenuBtn::ToggleTouchSide => {
+                settings.touch_steer_right = !settings.touch_steer_right;
+                save_profile(&settings, &custom, &controls);
+                let lang = settings.language;
+                for child in children.iter() {
+                    if let Ok(mut t) = text_q.get_mut(child) {
+                        **t = if settings.touch_steer_right {
+                            tr(lang, "Wheel: Right", "Setir: Kanan")
+                        } else {
+                            tr(lang, "Wheel: Left", "Setir: Kiri")
                         }
                         .to_string();
                     }

@@ -23,6 +23,20 @@ pub struct DriverHead {
 #[derive(Component)]
 pub struct ShieldBubble;
 
+#[derive(Component)]
+pub struct KartBrakeLight;
+
+#[derive(Component)]
+pub struct KartReverseLight;
+
+#[derive(Resource)]
+pub struct KartLightMaterials {
+    pub brake_off: Handle<StandardMaterial>,
+    pub brake_on: Handle<StandardMaterial>,
+    pub reverse_off: Handle<StandardMaterial>,
+    pub reverse_on: Handle<StandardMaterial>,
+}
+
 pub fn build_face_plate_mesh(head_radius: f32) -> Mesh {
     let cols = 18usize;
     let rows = 14usize;
@@ -152,12 +166,50 @@ pub fn spawn_kart_visuals(
         MeshMaterial3d(dark_mat.clone()),
         Transform::from_xyz(0.0, 0.25, -1.46),
     ));
-    // Rear engine block + twin exhaust pipes + spoiler
+    // Rear engine block + twin exhaust pipes + spoiler + brake/reverse lights
     parent.spawn((
         Mesh3d(meshes.add(Cuboid::new(0.86, 0.38, 0.46))),
         MeshMaterial3d(dark_mat.clone()),
         Transform::from_xyz(0.0, 0.50, 0.88),
     ));
+    let tail_housing_mat = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.07, 0.08, 0.10),
+        ..default()
+    });
+    let brake_off_mat = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.38, 0.06, 0.06),
+        perceptual_roughness: 0.4,
+        ..default()
+    });
+    let reverse_off_mat = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.36, 0.38, 0.40),
+        perceptual_roughness: 0.4,
+        ..default()
+    });
+    let tail_housing_mesh = meshes.add(Cuboid::new(0.26, 0.15, 0.08));
+    let brake_lamp_mesh = meshes.add(Cuboid::new(0.20, 0.10, 0.06));
+    let reverse_lamp_mesh = meshes.add(Cuboid::new(0.13, 0.09, 0.06));
+    for side in [-1.0f32, 1.0f32] {
+        // Outer red brake light housing & lens
+        parent.spawn((
+            Mesh3d(tail_housing_mesh.clone()),
+            MeshMaterial3d(tail_housing_mat.clone()),
+            Transform::from_xyz(side * 0.52, 0.46, 1.06),
+        ));
+        parent.spawn((
+            KartBrakeLight,
+            Mesh3d(brake_lamp_mesh.clone()),
+            MeshMaterial3d(brake_off_mat.clone()),
+            Transform::from_xyz(side * 0.52, 0.46, 1.09),
+        ));
+        // Inner white reverse light lens
+        parent.spawn((
+            KartReverseLight,
+            Mesh3d(reverse_lamp_mesh.clone()),
+            MeshMaterial3d(reverse_off_mat.clone()),
+            Transform::from_xyz(side * 0.28, 0.46, 1.09),
+        ));
+    }
     for side in [-0.26f32, 0.26f32] {
         parent.spawn((
             Mesh3d(meshes.add(Cylinder::new(0.08, 0.38))),

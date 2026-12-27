@@ -3,14 +3,16 @@ pub mod mesh;
 pub mod osm_import;
 pub mod preview;
 pub mod spline;
+pub mod weather;
 
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
 use crate::character::custom::CustomHumanConfig;
 use crate::character::face_texture::FaceTextureStore;
 use crate::kart::{spawn_race_karts_and_items_for_track, RaceCamera, RaceClock, TouchInputState};
 use crate::network::LanSession;
-use crate::state::{AppState, RaceEntity, RaceSettings, TrackId};
+use crate::state::{ActiveWeather, AppState, RaceEntity, RaceSettings, TrackId, WeatherKind};
 use crate::track::banners::{
     init_sponsor_banners, poll_network_banners_and_rotate, spawn_track_billboards,
     sync_billboard_materials, SponsorBannerStore,
@@ -19,9 +21,13 @@ use crate::track::mesh::{
     animate_boost_pads, generate_boost_pad_frames, spawn_scenery_props,
     spawn_track_guardrails_and_pads, spawn_track_road_and_gantry, BoostPadAnim,
 };
-use crate::track::osm_import::{CustomTrackStore, CustomTrackTheme};
+use crate::track::osm_import::CustomTrackStore;
 use crate::track::preview::{init_track_previews, TrackPreviewStore};
 use crate::track::spline::TrackSpline;
+use crate::track::weather::{
+    animate_weather_effects, apply_weather_lighting, spawn_weather_and_hazards,
+    update_puddles_and_chickens,
+};
 
 #[derive(Resource, Debug, Clone)]
 pub struct ActiveTrack {
@@ -63,6 +69,7 @@ impl Plugin for TrackPlugin {
         .init_resource::<TrackPreviewStore>()
         .init_resource::<BoostPadAnim>()
         .init_resource::<TrackLoadState>()
+        .init_resource::<ActiveWeather>()
         .add_systems(
             Startup,
             (init_sponsor_banners, init_track_previews, init_boost_pad_anim).chain(),
@@ -74,7 +81,13 @@ impl Plugin for TrackPlugin {
         )
         .add_systems(
             Update,
-            (sync_billboard_materials, animate_boost_pads).run_if(in_state(AppState::Racing)),
+            (
+                sync_billboard_materials,
+                animate_boost_pads,
+                animate_weather_effects,
+                update_puddles_and_chickens,
+            )
+                .run_if(in_state(AppState::Racing)),
         )
         .add_systems(OnEnter(AppState::LoadingTrack), begin_track_loading)
         .add_systems(OnEnter(AppState::Racing), ensure_racing_ready_if_direct)
@@ -88,11 +101,14 @@ fn init_boost_pad_anim(mut images: ResMut<Assets<Image>>, mut anim: ResMut<Boost
     anim.frames = generate_boost_pad_frames(&mut images);
 }
 
+#[allow(clippy::too_many_arguments)]
 fn begin_track_loading(
     mut commands: Commands,
     settings: Res<RaceSettings>,
     custom_tracks: Res<CustomTrackStore>,
     mut active_track: ResMut<ActiveTrack>,
+    mut active_weather: ResMut<ActiveWeather>,
+    mut clear_color: Option<ResMut<ClearColor>>,
     mut load_state: ResMut<TrackLoadState>,
     mut race_clock: ResMut<RaceClock>,
     mut touch: ResMut<TouchInputState>,
@@ -111,40 +127,13 @@ fn begin_track_loading(
     active_track.id = settings.selected_track;
     active_track.spline = spline.clone();
 
-    let (sun_color, sun_illuminance, sky_ambient) = match theme {
-        CustomTrackTheme::Meadow => (
-            Color::srgb(1.0, 0.96, 0.88),
-            12_000.0,
-            Color::srgb(0.68, 0.80, 0.96),
-        ),
-        CustomTrackTheme::Canyon => (
-            Color::srgb(1.0, 0.90, 0.76),
-            14_500.0,
-            Color::srgb(0.92, 0.78, 0.64),
-        ),
-        CustomTrackTheme::CityAsphalt => (
-            Color::srgb(1.0, 0.97, 0.92),
-            13_000.0,
-            Color::srgb(0.74, 0.80, 0.90),
-        ),
-    };
-
-    commands.insert_resource(AmbientLight {
-        color: sky_ambient,
-        brightness: 420.0,
-        ..default()
-    });
-
-    commands.spawn((
-        RaceEntity,
-        DirectionalLight {
-            color: sun_color,
-            illuminance: sun_illuminance,
-            shadows_enabled: true,
-            ..default()
-        },
-        Transform::from_xyz(60.0, 120.0, 40.0).looking_at(Vec3::new(80.0, 0.0, 0.0), Vec3::Y),
-    ));
+    active_weather.0 = WeatherKind::random();
+    apply_weather_lighting(
+        &mut commands,
+        clear_color.as_deref_mut(),
+        theme,
+        active_weather.0,
+    );
 
     // Spawn RaceCamera (Msaa::Off avoids DX12 ResolveSubresource #1422 error)
     let start_tf = spline.grid_transform(0);
@@ -170,6 +159,7 @@ fn step_track_loading(
     lan: Res<LanSession>,
     asset_server: Res<AssetServer>,
     active_track: Res<ActiveTrack>,
+    active_weather: Res<ActiveWeather>,
     mut anim: ResMut<BoostPadAnim>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
@@ -201,6 +191,7 @@ fn step_track_loading(
                 &mut anim,
                 &active_track.spline,
                 theme,
+                active_weather.0,
             );
             spawn_track_billboards(
                 &mut commands,
@@ -211,8 +202,8 @@ fn step_track_loading(
             );
             load_state.stage = 2;
             load_state.progress = 0.54;
-            load_state.stage_label_en = "Building track scenery & obstacles...";
-            load_state.stage_label_id = "Membangun pemandangan & rintangan lintasan...";
+            load_state.stage_label_en = "Building weather, grass & chickens...";
+            load_state.stage_label_id = "Menyiapkan cuaca, rumput & rintangan ayam...";
         }
         2 => {
             spawn_scenery_props(
@@ -222,6 +213,13 @@ fn step_track_loading(
                 &active_track.spline,
                 theme,
                 buildings,
+            );
+            spawn_weather_and_hazards(
+                &mut commands,
+                &mut meshes,
+                &mut materials,
+                &active_track.spline,
+                active_weather.0,
             );
             load_state.stage = 3;
             load_state.progress = 0.76;
@@ -258,18 +256,24 @@ fn step_track_loading(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[derive(SystemParam)]
+struct DirectRaceResources<'w> {
+    settings: Res<'w, RaceSettings>,
+    custom_tracks: Res<'w, CustomTrackStore>,
+    banner_store: Res<'w, SponsorBannerStore>,
+    custom: Res<'w, CustomHumanConfig>,
+    face_store: Res<'w, FaceTextureStore>,
+    lan: Res<'w, LanSession>,
+    active_track: ResMut<'w, ActiveTrack>,
+    active_weather: ResMut<'w, ActiveWeather>,
+}
+
 fn ensure_racing_ready_if_direct(
     mut commands: Commands,
     cam_q: Query<Entity, With<RaceCamera>>,
-    settings: Res<RaceSettings>,
-    custom_tracks: Res<CustomTrackStore>,
-    banner_store: Res<SponsorBannerStore>,
-    custom: Res<CustomHumanConfig>,
-    face_store: Res<FaceTextureStore>,
-    lan: Res<LanSession>,
+    mut res: DirectRaceResources,
     asset_server: Res<AssetServer>,
-    mut active_track: ResMut<ActiveTrack>,
+    mut clear_color: Option<ResMut<ClearColor>>,
     mut anim: ResMut<BoostPadAnim>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
@@ -282,12 +286,19 @@ fn ensure_racing_ready_if_direct(
     *race_clock = RaceClock::default();
     *touch = TouchInputState::default();
 
-    let spline = custom_tracks.spline_for(settings.selected_track);
-    let theme = custom_tracks.theme_for(settings.selected_track);
-    let buildings = custom_tracks.buildings_for(settings.selected_track);
-    active_track.id = settings.selected_track;
-    active_track.spline = spline.clone();
+    let spline = res.custom_tracks.spline_for(res.settings.selected_track);
+    let theme = res.custom_tracks.theme_for(res.settings.selected_track);
+    let buildings = res.custom_tracks.buildings_for(res.settings.selected_track);
+    res.active_track.id = res.settings.selected_track;
+    res.active_track.spline = spline.clone();
+    res.active_weather.0 = WeatherKind::random();
 
+    apply_weather_lighting(
+        &mut commands,
+        clear_color.as_deref_mut(),
+        theme,
+        res.active_weather.0,
+    );
     spawn_track_road_and_gantry(&mut commands, &mut meshes, &mut materials, &spline, theme);
     spawn_track_guardrails_and_pads(
         &mut commands,
@@ -296,8 +307,15 @@ fn ensure_racing_ready_if_direct(
         &mut anim,
         &spline,
         theme,
+        res.active_weather.0,
     );
-    spawn_track_billboards(&mut commands, &mut meshes, &mut materials, &spline, &banner_store);
+    spawn_track_billboards(
+        &mut commands,
+        &mut meshes,
+        &mut materials,
+        &spline,
+        &res.banner_store,
+    );
     spawn_scenery_props(
         &mut commands,
         &mut meshes,
@@ -306,13 +324,20 @@ fn ensure_racing_ready_if_direct(
         theme,
         buildings,
     );
+    spawn_weather_and_hazards(
+        &mut commands,
+        &mut meshes,
+        &mut materials,
+        &spline,
+        res.active_weather.0,
+    );
     spawn_race_karts_and_items_for_track(
         &mut commands,
-        &settings,
+        &res.settings,
         &spline,
-        &custom,
-        &face_store,
-        &lan,
+        &res.custom,
+        &res.face_store,
+        &res.lan,
         &asset_server,
         &mut meshes,
         &mut materials,
@@ -320,8 +345,15 @@ fn ensure_racing_ready_if_direct(
     );
 }
 
-fn cleanup_race_entities(mut commands: Commands, query: Query<Entity, With<RaceEntity>>) {
+fn cleanup_race_entities(
+    mut commands: Commands,
+    mut clear_color: Option<ResMut<ClearColor>>,
+    query: Query<Entity, With<RaceEntity>>,
+) {
     for entity in &query {
         commands.entity(entity).despawn();
+    }
+    if let Some(cc) = clear_color.as_deref_mut() {
+        cc.0 = Color::srgb(0.45, 0.68, 0.88);
     }
 }

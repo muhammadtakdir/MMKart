@@ -21,8 +21,8 @@ use crate::ui::customizer::{
     handle_customizer_actions, setup_customizer, update_customizer_labels,
 };
 use crate::ui::hud::{
-    cleanup_hud, handle_finish_actions, handle_hud_buttons, setup_finish_overlay, setup_hud,
-    update_hud, update_touch_controls,
+    cleanup_hud, handle_finish_actions, handle_hud_buttons, init_touch_wheel_texture,
+    setup_finish_overlay, setup_hud, update_hud, update_touch_controls, TouchWheelTexture,
 };
 use crate::ui::loading::{
     cleanup_loading_screen, setup_loading_screen, update_loading_screen_ui,
@@ -60,6 +60,8 @@ pub struct UiPlugin;
 impl Plugin for UiPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<RebindState>()
+            .init_resource::<TouchWheelTexture>()
+            .add_systems(Startup, init_touch_wheel_texture)
             .add_systems(OnEnter(AppState::MainMenu), setup_main_menu)
             .add_systems(OnExit(AppState::MainMenu), cleanup_menu_entities)
             .add_systems(OnEnter(AppState::CharacterSelect), setup_character_select)
@@ -277,6 +279,7 @@ mod tests {
             refresh_lobby_dynamic_lists,
             update_loading_screen_ui,
             update_hud,
+            update_touch_controls,
             update_character_select_labels,
         ));
         schedule.initialize(&mut world).expect("UI systems should have disjoint queries");

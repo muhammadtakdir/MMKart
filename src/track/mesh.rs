@@ -3,7 +3,7 @@ use bevy::prelude::*;
 use bevy::render::mesh::{Indices, PrimitiveTopology};
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
-use crate::state::RaceEntity;
+use crate::state::{RaceEntity, WeatherKind};
 use crate::track::osm_import::{CustomTrackTheme, TrackBuilding};
 use crate::track::spline::TrackSpline;
 
@@ -334,10 +334,11 @@ pub fn spawn_track_environment(
     anim: &mut BoostPadAnim,
     spline: &TrackSpline,
     theme: CustomTrackTheme,
+    weather: WeatherKind,
     buildings: &[TrackBuilding],
 ) {
     spawn_track_road_and_gantry(commands, meshes, materials, spline, theme);
-    spawn_track_guardrails_and_pads(commands, meshes, materials, anim, spline, theme);
+    spawn_track_guardrails_and_pads(commands, meshes, materials, anim, spline, theme, weather);
     spawn_scenery_props(commands, meshes, materials, spline, theme, buildings);
 }
 
@@ -473,29 +474,104 @@ pub fn spawn_track_guardrails_and_pads(
     anim: &mut BoostPadAnim,
     spline: &TrackSpline,
     theme: CustomTrackTheme,
+    weather: WeatherKind,
 ) {
-    let post_mesh = meshes.add(Cuboid::new(0.28, 1.0, 0.28));
-    let post_mat = materials.add(StandardMaterial {
-        base_color: match theme {
-            CustomTrackTheme::Meadow => Color::srgb(0.54, 0.36, 0.20),
-            CustomTrackTheme::Canyon => Color::srgb(0.40, 0.36, 0.34),
-            CustomTrackTheme::CityAsphalt => Color::srgb(0.58, 0.62, 0.68),
+    // Lush wild grass tufts, bushes, and saplings bordering the road instead of wooden posts
+    let grass_mat_a = materials.add(StandardMaterial {
+        base_color: match (theme, weather) {
+            (_, WeatherKind::Snow) => Color::srgb(0.42, 0.56, 0.44),
+            (CustomTrackTheme::Canyon, _) => Color::srgb(0.44, 0.48, 0.20),
+            _ => Color::srgb(0.16, 0.52, 0.18),
         },
+        perceptual_roughness: 0.92,
+        ..default()
+    });
+    let grass_mat_b = materials.add(StandardMaterial {
+        base_color: match (theme, weather) {
+            (_, WeatherKind::Snow) => Color::srgb(0.86, 0.90, 0.95),
+            (CustomTrackTheme::Canyon, _) => Color::srgb(0.56, 0.52, 0.24),
+            _ => Color::srgb(0.24, 0.62, 0.22),
+        },
+        perceptual_roughness: 0.90,
+        ..default()
+    });
+    let stem_mat = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.36, 0.24, 0.14),
+        perceptual_roughness: 0.95,
         ..default()
     });
 
-    let post_step = (spline.samples.len() / 110).max(5);
-    for i in (0..spline.samples.len()).step_by(post_step) {
+    let tuft_mesh = meshes.add(Cone::new(0.48, 1.05));
+    let bush_mesh = meshes.add(Sphere::new(0.68));
+    let sapling_trunk = meshes.add(Cylinder::new(0.14, 1.4));
+    let sapling_crown = meshes.add(Cone::new(0.92, 2.2));
+
+    let border_step = (spline.samples.len() / 110).max(5);
+    for (idx, i) in (0..spline.samples.len()).step_by(border_step).enumerate() {
         let s = &spline.samples[i];
-        let offset = s.road_width * 0.5 + 5.2;
+        let offset = s.road_width * 0.5 + 4.9;
         for side in [-1.0f32, 1.0f32] {
-            let p = s.pos + s.right * (side * offset) + s.up * 0.45;
-            commands.spawn((
-                RaceEntity,
-                Mesh3d(post_mesh.clone()),
-                MeshMaterial3d(post_mat.clone()),
-                Transform::from_translation(p),
-            ));
+            let p = s.pos + s.right * (side * offset);
+            let yaw = ((i * 13) as f32) * 0.7 + side;
+            let mat_main = if (idx + if side > 0.0 { 1 } else { 0 }) % 2 == 0 {
+                grass_mat_a.clone()
+            } else {
+                grass_mat_b.clone()
+            };
+
+            if idx % 5 == 0 {
+                // Roadside sapling tree
+                commands
+                    .spawn((
+                        RaceEntity,
+                        Transform::from_translation(p).with_rotation(Quat::from_rotation_y(yaw)),
+                        Visibility::Visible,
+                    ))
+                    .with_children(|c| {
+                        c.spawn((
+                            Mesh3d(sapling_trunk.clone()),
+                            MeshMaterial3d(stem_mat.clone()),
+                            Transform::from_xyz(0.0, 0.7, 0.0),
+                        ));
+                        c.spawn((
+                            Mesh3d(sapling_crown.clone()),
+                            MeshMaterial3d(grass_mat_a.clone()),
+                            Transform::from_xyz(0.0, 2.1, 0.0),
+                        ));
+                        c.spawn((
+                            Mesh3d(sapling_crown.clone()),
+                            MeshMaterial3d(mat_main),
+                            Transform::from_xyz(0.0, 2.9, 0.0).with_scale(Vec3::splat(0.72)),
+                        ));
+                    });
+            } else {
+                // Wild grass clump & leafy bush
+                commands
+                    .spawn((
+                        RaceEntity,
+                        Transform::from_translation(p).with_rotation(Quat::from_rotation_y(yaw)),
+                        Visibility::Visible,
+                    ))
+                    .with_children(|c| {
+                        c.spawn((
+                            Mesh3d(bush_mesh.clone()),
+                            MeshMaterial3d(mat_main.clone()),
+                            Transform::from_xyz(0.0, 0.42, 0.0).with_scale(Vec3::new(1.15, 0.85, 1.0)),
+                        ));
+                        c.spawn((
+                            Mesh3d(tuft_mesh.clone()),
+                            MeshMaterial3d(grass_mat_b.clone()),
+                            Transform::from_xyz(0.32, 0.50, 0.16)
+                                .with_rotation(Quat::from_rotation_z(-0.24)),
+                        ));
+                        c.spawn((
+                            Mesh3d(tuft_mesh.clone()),
+                            MeshMaterial3d(grass_mat_a.clone()),
+                            Transform::from_xyz(-0.30, 0.48, -0.18)
+                                .with_rotation(Quat::from_rotation_z(0.22)),
+                        ));
+                    });
+            }
         }
     }
 
