@@ -164,7 +164,7 @@ pub struct RaceClock {
 impl Default for RaceClock {
     fn default() -> Self {
         Self {
-            countdown: 3.2,
+            countdown: 3.0,
             race_time: 0.0,
             started: false,
             finished: false,

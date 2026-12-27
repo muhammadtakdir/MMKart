@@ -18,8 +18,9 @@ use crate::track::banners::{
     sync_billboard_materials, SponsorBannerStore,
 };
 use crate::track::mesh::{
-    animate_boost_pads, generate_boost_pad_frames, spawn_scenery_props,
+    animate_boost_pads, generate_boost_pad_frames, init_building_facades, spawn_scenery_props,
     spawn_track_guardrails_and_pads, spawn_track_road_and_gantry, BoostPadAnim,
+    BuildingFacadeStore,
 };
 use crate::track::osm_import::CustomTrackStore;
 use crate::track::preview::{init_track_previews, TrackPreviewStore};
@@ -68,11 +69,18 @@ impl Plugin for TrackPlugin {
         .init_resource::<SponsorBannerStore>()
         .init_resource::<TrackPreviewStore>()
         .init_resource::<BoostPadAnim>()
+        .init_resource::<BuildingFacadeStore>()
         .init_resource::<TrackLoadState>()
         .init_resource::<ActiveWeather>()
         .add_systems(
             Startup,
-            (init_sponsor_banners, init_track_previews, init_boost_pad_anim).chain(),
+            (
+                init_sponsor_banners,
+                init_track_previews,
+                init_boost_pad_anim,
+                init_building_facades,
+            )
+                .chain(),
         )
         .add_systems(Update, poll_network_banners_and_rotate)
         .add_systems(
@@ -147,27 +155,32 @@ fn begin_track_loading(
     ));
 }
 
-#[allow(clippy::too_many_arguments)]
+#[derive(SystemParam)]
+struct LoadTrackResources<'w> {
+    settings: Res<'w, RaceSettings>,
+    custom_tracks: Res<'w, CustomTrackStore>,
+    banner_store: Res<'w, SponsorBannerStore>,
+    facades: Res<'w, BuildingFacadeStore>,
+    custom: Res<'w, CustomHumanConfig>,
+    face_store: Res<'w, FaceTextureStore>,
+    lan: Res<'w, LanSession>,
+    active_track: Res<'w, ActiveTrack>,
+    active_weather: Res<'w, ActiveWeather>,
+}
+
 fn step_track_loading(
     mut commands: Commands,
     mut load_state: ResMut<TrackLoadState>,
-    settings: Res<RaceSettings>,
-    custom_tracks: Res<CustomTrackStore>,
-    banner_store: Res<SponsorBannerStore>,
-    custom: Res<CustomHumanConfig>,
-    face_store: Res<FaceTextureStore>,
-    lan: Res<LanSession>,
+    res: LoadTrackResources,
     asset_server: Res<AssetServer>,
-    active_track: Res<ActiveTrack>,
-    active_weather: Res<ActiveWeather>,
     mut anim: ResMut<BoostPadAnim>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut race_clock: ResMut<RaceClock>,
     mut next_state: ResMut<NextState<AppState>>,
 ) {
-    let theme = custom_tracks.theme_for(active_track.id);
-    let buildings = custom_tracks.buildings_for(active_track.id);
+    let theme = res.custom_tracks.theme_for(res.active_track.id);
+    let buildings = res.custom_tracks.buildings_for(res.active_track.id);
 
     match load_state.stage {
         0 => {
@@ -175,7 +188,7 @@ fn step_track_loading(
                 &mut commands,
                 &mut meshes,
                 &mut materials,
-                &active_track.spline,
+                &res.active_track.spline,
                 theme,
             );
             load_state.stage = 1;
@@ -189,16 +202,16 @@ fn step_track_loading(
                 &mut meshes,
                 &mut materials,
                 &mut anim,
-                &active_track.spline,
+                &res.active_track.spline,
                 theme,
-                active_weather.0,
+                res.active_weather.0,
             );
             spawn_track_billboards(
                 &mut commands,
                 &mut meshes,
                 &mut materials,
-                &active_track.spline,
-                &banner_store,
+                &res.active_track.spline,
+                &res.banner_store,
             );
             load_state.stage = 2;
             load_state.progress = 0.54;
@@ -210,16 +223,18 @@ fn step_track_loading(
                 &mut commands,
                 &mut meshes,
                 &mut materials,
-                &active_track.spline,
+                &res.active_track.spline,
                 theme,
                 buildings,
+                &res.facades,
+                &res.banner_store,
             );
             spawn_weather_and_hazards(
                 &mut commands,
                 &mut meshes,
                 &mut materials,
-                &active_track.spline,
-                active_weather.0,
+                &res.active_track.spline,
+                res.active_weather.0,
             );
             load_state.stage = 3;
             load_state.progress = 0.76;
@@ -229,11 +244,11 @@ fn step_track_loading(
         3 => {
             spawn_race_karts_and_items_for_track(
                 &mut commands,
-                &settings,
-                &active_track.spline,
-                &custom,
-                &face_store,
-                &lan,
+                &res.settings,
+                &res.active_track.spline,
+                &res.custom,
+                &res.face_store,
+                &res.lan,
                 &asset_server,
                 &mut meshes,
                 &mut materials,
@@ -261,6 +276,7 @@ struct DirectRaceResources<'w> {
     settings: Res<'w, RaceSettings>,
     custom_tracks: Res<'w, CustomTrackStore>,
     banner_store: Res<'w, SponsorBannerStore>,
+    facades: Res<'w, BuildingFacadeStore>,
     custom: Res<'w, CustomHumanConfig>,
     face_store: Res<'w, FaceTextureStore>,
     lan: Res<'w, LanSession>,
@@ -323,6 +339,8 @@ fn ensure_racing_ready_if_direct(
         &spline,
         theme,
         buildings,
+        &res.facades,
+        &res.banner_store,
     );
     spawn_weather_and_hazards(
         &mut commands,

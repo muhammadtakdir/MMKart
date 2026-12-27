@@ -17,4 +17,8 @@ assets/banners/*.jpg
 assets/banners/*.jpeg
 assets/banners/*.webp
 assets/banners/config.json
+assets/buildings/*.png
+assets/buildings/*.jpg
+assets/buildings/*.jpeg
+assets/buildings/*.webp
 assets/tracks/*.json

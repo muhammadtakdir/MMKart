@@ -378,8 +378,8 @@ fn poll_lan_discovery_and_packets(
                 let stored_faces: Vec<(u32, Vec<u8>)> = lan
                     .raw_face_jpegs
                     .iter()
-                    .filter(|(&pid, _)| pid != assigned_id)
-                    .map(|(&pid, b)| (pid, b.clone()))
+                    .filter(|(pid, _)| **pid != assigned_id)
+                    .map(|(pid, b)| (*pid, b.clone()))
                     .collect();
 
                 let other_clients: Vec<SocketAddr> = lan
@@ -669,7 +669,7 @@ fn sync_race_karts_lan(
 
     match lan.role {
         LanRole::Client => {
-            if let (Some(addr), Some(ref transport)) = (lan.host_addr, &lan.transport) {
+            if let (Some(addr), Some(transport)) = (lan.host_addr, &lan.transport) {
                 transport.send_packet(addr, &NetPacket::KartState(local_pkt));
             }
         }

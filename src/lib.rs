@@ -46,6 +46,7 @@ pub fn run_app() {
         ..default()
     };
 
+    #[allow(unused_mut)]
     let mut wgpu_settings = WgpuSettings::default();
     #[cfg(target_os = "windows")]
     if std::env::var_os("WGPU_BACKEND").is_none() {

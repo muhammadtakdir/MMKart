@@ -11,7 +11,7 @@ use crate::network::LanSession;
 use crate::state::{ActiveWeather, AppState, MenuEntity, RaceEntity, RaceResults, RaceSettings};
 use crate::ui::{
     spawn_compact_button, ButtonTone, ACCENT_RED, BG_CARD, BG_CONTROL, BG_PANEL, BORDER_HAIRLINE,
-    SEMANTIC_AMBER, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
+    SEMANTIC_AMBER, SEMANTIC_GREEN, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
 };
 
 #[derive(Resource, Default)]
@@ -651,7 +651,7 @@ pub fn update_hud(
         ),
     >,
     mut cd_q: Query<
-        &mut Text,
+        (&mut Text, &mut TextColor),
         (
             With<HudCountdownText>,
             Without<HudPosText>,
@@ -720,16 +720,14 @@ pub fn update_hud(
         let kmh = (kart.speed.abs() * 3.2).round() as i32;
         **t = format!("{kmh} KM/H");
     }
-    if let Ok(mut t) = cd_q.single_mut() {
+    if let Ok((mut t, mut col)) = cd_q.single_mut() {
         if !race_clock.started {
-            let n = race_clock.countdown.ceil() as i32;
-            **t = if n > 0 {
-                format!("{n}")
-            } else {
-                tr(lang, "GO", "GAS!").into()
-            };
-        } else if race_clock.race_time < 0.85 {
-            **t = tr(lang, "GO", "GAS!").to_string();
+            let n = race_clock.countdown.ceil().clamp(1.0, 3.0) as i32;
+            **t = format!("{n}");
+            col.0 = if n == 1 { SEMANTIC_AMBER } else { ACCENT_RED };
+        } else if race_clock.race_time < 0.95 {
+            **t = tr(lang, "START!", "MULAI!").to_string();
+            col.0 = SEMANTIC_GREEN;
         } else {
             **t = String::new();
         }

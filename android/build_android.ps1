@@ -9,7 +9,7 @@ if (-not (Get-Command cargo-ndk -ErrorAction SilentlyContinue)) {
 }
 
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
-cargo ndk -t $Abi -o $OutDir build --release
+cargo ndk -t $Abi --platform 26 -o $OutDir build --lib --release
 if ($LASTEXITCODE -ne 0) {
     exit $LASTEXITCODE
 }

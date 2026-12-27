@@ -1,4 +1,5 @@
 use bevy::prelude::*;
+use rand::seq::SliceRandom;
 use rand::Rng;
 
 use crate::kart::{Kart, LocalPlayerKart};
@@ -28,6 +29,121 @@ pub struct RainPuddle {
 
 #[derive(Component)]
 pub struct StreetLamp;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChickenPlumage {
+    Red,
+    Yellow,
+    Black,
+    White,
+}
+
+impl ChickenPlumage {
+    pub fn color(self) -> Color {
+        match self {
+            ChickenPlumage::Red => Color::srgb(0.84, 0.22, 0.14),
+            ChickenPlumage::Yellow => Color::srgb(0.96, 0.78, 0.16),
+            ChickenPlumage::Black => Color::srgb(0.11, 0.12, 0.14),
+            ChickenPlumage::White => Color::srgb(0.96, 0.95, 0.91),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ChickenColorScheme {
+    pub body: ChickenPlumage,
+    pub head: ChickenPlumage,
+    pub wings_tail: ChickenPlumage,
+}
+
+impl ChickenColorScheme {
+    pub fn distinct_count(self) -> usize {
+        let mut uniq = [self.body; 3];
+        let mut len = 1;
+        for c in [self.head, self.wings_tail] {
+            if !uniq[..len].contains(&c) {
+                uniq[len] = c;
+                len += 1;
+            }
+        }
+        len
+    }
+}
+
+fn random_solid_scheme(rng: &mut impl Rng) -> ChickenColorScheme {
+    let col = if rng.gen_bool(0.5) {
+        ChickenPlumage::Black
+    } else {
+        ChickenPlumage::White
+    };
+    ChickenColorScheme {
+        body: col,
+        head: col,
+        wings_tail: col,
+    }
+}
+
+fn random_combo_scheme(want_three: bool, rng: &mut impl Rng) -> ChickenColorScheme {
+    let mut pool = [
+        ChickenPlumage::Red,
+        ChickenPlumage::Yellow,
+        ChickenPlumage::Black,
+        ChickenPlumage::White,
+    ];
+    pool.shuffle(rng);
+    if want_three {
+        ChickenColorScheme {
+            body: pool[0],
+            head: pool[1],
+            wings_tail: pool[2],
+        }
+    } else {
+        let (a, b) = (pool[0], pool[1]);
+        match rng.gen_range(0..3) {
+            0 => ChickenColorScheme {
+                body: a,
+                head: b,
+                wings_tail: a,
+            },
+            1 => ChickenColorScheme {
+                body: a,
+                head: a,
+                wings_tail: b,
+            },
+            _ => ChickenColorScheme {
+                body: a,
+                head: b,
+                wings_tail: b,
+            },
+        }
+    }
+}
+
+pub fn generate_chicken_color_schemes(
+    count: usize,
+    rng: &mut impl Rng,
+) -> Vec<ChickenColorScheme> {
+    if count == 0 {
+        return Vec::new();
+    }
+    let mut schemes = Vec::with_capacity(count);
+    if count >= 2 {
+        schemes.push(random_solid_scheme(rng));
+        schemes.push(random_combo_scheme(rng.gen_bool(0.5), rng));
+    }
+    while schemes.len() < count {
+        let roll = rng.gen_range(0..100);
+        if roll < 30 {
+            schemes.push(random_solid_scheme(rng));
+        } else if roll < 65 {
+            schemes.push(random_combo_scheme(false, rng));
+        } else {
+            schemes.push(random_combo_scheme(true, rng));
+        }
+    }
+    schemes.shuffle(rng);
+    schemes
+}
 
 #[derive(Component)]
 pub struct CrossingChicken {
@@ -350,11 +466,34 @@ pub fn spawn_weather_and_hazards(
     let wing_mesh = meshes.add(Cuboid::new(0.10, 0.26, 0.42));
     let leg_mesh = meshes.add(Cylinder::new(0.035, 0.24));
 
-    let feather_mat = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.97, 0.96, 0.92),
+    let mat_red = materials.add(StandardMaterial {
+        base_color: ChickenPlumage::Red.color(),
+        perceptual_roughness: 0.72,
+        ..default()
+    });
+    let mat_yellow = materials.add(StandardMaterial {
+        base_color: ChickenPlumage::Yellow.color(),
+        perceptual_roughness: 0.72,
+        ..default()
+    });
+    let mat_black = materials.add(StandardMaterial {
+        base_color: ChickenPlumage::Black.color(),
+        perceptual_roughness: 0.76,
+        ..default()
+    });
+    let mat_white = materials.add(StandardMaterial {
+        base_color: ChickenPlumage::White.color(),
         perceptual_roughness: 0.75,
         ..default()
     });
+    let plumage_mat = |p: ChickenPlumage| -> Handle<StandardMaterial> {
+        match p {
+            ChickenPlumage::Red => mat_red.clone(),
+            ChickenPlumage::Yellow => mat_yellow.clone(),
+            ChickenPlumage::Black => mat_black.clone(),
+            ChickenPlumage::White => mat_white.clone(),
+        }
+    };
     let comb_mat = materials.add(StandardMaterial {
         base_color: Color::srgb(0.92, 0.14, 0.16),
         ..default()
@@ -364,7 +503,15 @@ pub fn spawn_weather_and_hazards(
         ..default()
     });
 
-    for (idx, frac) in [0.17f32, 0.34, 0.51, 0.68, 0.85].iter().enumerate() {
+    let fracs = [0.17f32, 0.34, 0.51, 0.68, 0.85];
+    let chicken_schemes = generate_chicken_color_schemes(fracs.len(), &mut rng);
+
+    for (idx, frac) in fracs.iter().enumerate() {
+        let scheme = chicken_schemes[idx];
+        let body_mat = plumage_mat(scheme.body);
+        let head_mat = plumage_mat(scheme.head);
+        let wing_mat = plumage_mat(scheme.wings_tail);
+
         let s = spline.total_length * *frac;
         let samp = spline.sample_at_distance(s);
         let max_lat = samp.road_width * 0.5 + 1.4;
@@ -393,20 +540,20 @@ pub fn spawn_weather_and_hazards(
                 // Body
                 p.spawn((
                     Mesh3d(chicken_body.clone()),
-                    MeshMaterial3d(feather_mat.clone()),
+                    MeshMaterial3d(body_mat),
                     Transform::from_xyz(0.0, 0.34, 0.0).with_scale(Vec3::new(0.85, 0.85, 1.15)),
                 ));
                 // Tail feathers (-Z local is forward, so tail is +Z)
                 p.spawn((
                     Mesh3d(wing_mesh.clone()),
-                    MeshMaterial3d(feather_mat.clone()),
+                    MeshMaterial3d(wing_mat.clone()),
                     Transform::from_xyz(0.0, 0.56, 0.40)
                         .with_rotation(Quat::from_rotation_x(-0.65)),
                 ));
                 // Head
                 p.spawn((
                     Mesh3d(chicken_head.clone()),
-                    MeshMaterial3d(feather_mat.clone()),
+                    MeshMaterial3d(head_mat),
                     Transform::from_xyz(0.0, 0.72, -0.34),
                 ));
                 // Red comb + wattle
@@ -431,7 +578,7 @@ pub fn spawn_weather_and_hazards(
                 for side in [-1.0f32, 1.0f32] {
                     p.spawn((
                         Mesh3d(wing_mesh.clone()),
-                        MeshMaterial3d(feather_mat.clone()),
+                        MeshMaterial3d(wing_mat.clone()),
                         Transform::from_xyz(side * 0.36, 0.38, 0.04)
                             .with_rotation(Quat::from_rotation_z(side * 0.22)),
                     ));
@@ -636,6 +783,33 @@ mod tests {
         for _ in 0..400 {
             advance_chicken_step(&mut lat, &mut dir, &mut wait, max_lat, 5.5, 0.05);
             assert!(lat >= -max_lat - 0.001 && lat <= max_lat + 0.001);
+        }
+    }
+
+    #[test]
+    fn chicken_color_schemes_follow_solid_and_combo_rules() {
+        let mut rng = rand::thread_rng();
+        for _ in 0..100 {
+            let flock = generate_chicken_color_schemes(5, &mut rng);
+            assert_eq!(flock.len(), 5);
+            let mut has_solid = false;
+            let mut has_combo = false;
+            for scheme in &flock {
+                let d = scheme.distinct_count();
+                if d == 1 {
+                    has_solid = true;
+                    assert!(
+                        matches!(scheme.body, ChickenPlumage::Black | ChickenPlumage::White),
+                        "1-color chicken must be Black or White, got {:?}",
+                        scheme.body
+                    );
+                } else {
+                    has_combo = true;
+                    assert!(d == 2 || d == 3);
+                }
+            }
+            assert!(has_solid, "flock should contain at least one solid black/white chicken");
+            assert!(has_combo, "flock should contain at least one 2- or 3-color combo chicken");
         }
     }
 }

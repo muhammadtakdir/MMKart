@@ -2,10 +2,162 @@ use bevy::asset::RenderAssetUsages;
 use bevy::prelude::*;
 use bevy::render::mesh::{Indices, PrimitiveTopology};
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+use image::imageops::FilterType;
 
 use crate::state::{RaceEntity, WeatherKind};
+use crate::track::banners::SponsorBannerStore;
 use crate::track::osm_import::{CustomTrackTheme, TrackBuilding};
 use crate::track::spline::TrackSpline;
+
+const FACADE_W: u32 = 256;
+const FACADE_H: u32 = 256;
+
+#[derive(Resource, Default)]
+pub struct BuildingFacadeStore {
+    pub front_textures: Vec<Handle<Image>>,
+    pub side_textures: Vec<Handle<Image>>,
+}
+
+pub fn init_building_facades(
+    mut images: ResMut<Assets<Image>>,
+    mut store: ResMut<BuildingFacadeStore>,
+) {
+    store.front_textures.clear();
+    store.side_textures.clear();
+
+    let dir = std::path::Path::new("assets/buildings");
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        let mut paths: Vec<std::path::PathBuf> = entries
+            .filter_map(|e| e.ok().map(|d| d.path()))
+            .filter(|p| {
+                p.extension()
+                    .and_then(|s| s.to_str())
+                    .map(|ext| {
+                        matches!(
+                            ext.to_ascii_lowercase().as_str(),
+                            "png" | "jpg" | "jpeg" | "webp"
+                        )
+                    })
+                    .unwrap_or(false)
+            })
+            .collect();
+        paths.sort();
+
+        for path in paths.into_iter().take(24) {
+            let Ok(bytes) = std::fs::read(&path) else {
+                continue;
+            };
+            let Ok(decoded) = image::load_from_memory(&bytes) else {
+                continue;
+            };
+            let resized = decoded.resize_exact(512, 512, FilterType::Triangle).to_rgba8();
+            let tex = images.add(Image::new(
+                Extent3d {
+                    width: 512,
+                    height: 512,
+                    depth_or_array_layers: 1,
+                },
+                TextureDimension::D2,
+                resized.as_raw().clone(),
+                TextureFormat::Rgba8UnormSrgb,
+                RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
+            ));
+
+            let fname = path
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            if fname.starts_with("side_") || fname.starts_with("ad_") {
+                store.side_textures.push(tex);
+            } else {
+                store.front_textures.push(tex);
+            }
+        }
+    }
+
+    if store.front_textures.is_empty() {
+        for variant in 0..3 {
+            let rgba = render_procedural_building_facade_rgba(variant);
+            let tex = images.add(Image::new(
+                Extent3d {
+                    width: FACADE_W,
+                    height: FACADE_H,
+                    depth_or_array_layers: 1,
+                },
+                TextureDimension::D2,
+                rgba,
+                TextureFormat::Rgba8UnormSrgb,
+                RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
+            ));
+            store.front_textures.push(tex);
+        }
+    }
+}
+
+pub fn render_procedural_building_facade_rgba(variant: usize) -> Vec<u8> {
+    let palettes: [([u8; 3], [u8; 3], [u8; 3]); 3] = [
+        ([214, 198, 174], [208, 52, 46], [244, 214, 130]), // Warm stucco + red shop awning
+        ([188, 200, 214], [38, 118, 206], [190, 230, 250]), // Modern glass + blue awning
+        ([224, 188, 152], [46, 150, 82], [250, 224, 148]), // Cozy house/cafe + green awning
+    ];
+    let (wall, awning, win_glow) = palettes[variant % palettes.len()];
+    let w = FACADE_W as usize;
+    let h = FACADE_H as usize;
+    let mut data = Vec::with_capacity(w * h * 4);
+
+    for y in 0..h {
+        let v = y as f32 / h as f32;
+        for x in 0..w {
+            let u = x as f32 / w as f32;
+            let mut col = wall;
+
+            // Upper floor apartment windows (3 rows x 3 cols)
+            if v < 0.62 {
+                let row_f = (v / 0.20).fract();
+                let col_f = (u * 3.0).fract();
+                let in_win = v > 0.06
+                    && (0.20..=0.78).contains(&row_f)
+                    && (0.22..=0.78).contains(&col_f);
+                if in_win {
+                    let is_frame = row_f < 0.27 || row_f > 0.72 || col_f < 0.28 || col_f > 0.72;
+                    col = if is_frame {
+                        [52, 58, 68]
+                    } else if ((x / 85 + y / 52 + variant) % 3) != 0 {
+                        win_glow
+                    } else {
+                        [62, 82, 108]
+                    };
+                }
+            } else if v < 0.70 {
+                // Striped shop awning
+                let stripe = ((u * 12.0).floor() as usize) % 2 == 0;
+                col = if stripe { awning } else { [244, 244, 246] };
+            } else {
+                // Ground-floor shopfront: doorway in center + large display windows
+                if (0.40..=0.60).contains(&u) && v > 0.74 {
+                    col = if (0.43..=0.57).contains(&u) && v > 0.77 {
+                        [82, 52, 34]
+                    } else {
+                        [44, 48, 56]
+                    };
+                } else if ((0.10..=0.35).contains(&u) || (0.65..=0.90).contains(&u))
+                    && (0.74..=0.95).contains(&v)
+                {
+                    col = win_glow;
+                } else if v > 0.96 {
+                    col = [78, 82, 90];
+                }
+            }
+
+            data.push(col[0]);
+            data.push(col[1]);
+            data.push(col[2]);
+            data.push(255);
+        }
+    }
+    data
+}
 
 const BOOST_TEX_W: u32 = 128;
 const BOOST_TEX_H: u32 = 256;
@@ -336,10 +488,21 @@ pub fn spawn_track_environment(
     theme: CustomTrackTheme,
     weather: WeatherKind,
     buildings: &[TrackBuilding],
+    facades: &BuildingFacadeStore,
+    banner_store: &SponsorBannerStore,
 ) {
     spawn_track_road_and_gantry(commands, meshes, materials, spline, theme);
     spawn_track_guardrails_and_pads(commands, meshes, materials, anim, spline, theme, weather);
-    spawn_scenery_props(commands, meshes, materials, spline, theme, buildings);
+    spawn_scenery_props(
+        commands,
+        meshes,
+        materials,
+        spline,
+        theme,
+        buildings,
+        facades,
+        banner_store,
+    );
 }
 
 pub fn spawn_track_road_and_gantry(
@@ -642,6 +805,8 @@ pub fn spawn_scenery_props(
     spline: &TrackSpline,
     theme: CustomTrackTheme,
     buildings: &[TrackBuilding],
+    facades: &BuildingFacadeStore,
+    banner_store: &SponsorBannerStore,
 ) {
     match theme {
         CustomTrackTheme::Meadow => {
@@ -749,6 +914,7 @@ pub fn spawn_scenery_props(
         }
         CustomTrackTheme::CityAsphalt => {
             let unit_box = meshes.add(Cuboid::new(1.0, 1.0, 1.0));
+            let unit_wall = meshes.add(Plane3d::default().mesh().size(1.0, 1.0));
             let bldg_mats = [
                 materials.add(StandardMaterial {
                     base_color: Color::srgb(0.38, 0.42, 0.48),
@@ -771,8 +937,57 @@ pub fn spawn_scenery_props(
                 ..default()
             });
 
+            let front_mats: Vec<Handle<StandardMaterial>> = facades
+                .front_textures
+                .iter()
+                .map(|tex| {
+                    materials.add(StandardMaterial {
+                        base_color: Color::WHITE,
+                        base_color_texture: Some(tex.clone()),
+                        perceptual_roughness: 0.72,
+                        ..default()
+                    })
+                })
+                .collect();
+
+            let side_tex_source: &[Handle<Image>] = if !facades.side_textures.is_empty() {
+                &facades.side_textures
+            } else {
+                &banner_store.textures
+            };
+            let side_mats: Vec<Handle<StandardMaterial>> = side_tex_source
+                .iter()
+                .map(|tex| {
+                    materials.add(StandardMaterial {
+                        base_color: Color::WHITE,
+                        base_color_texture: Some(tex.clone()),
+                        emissive: LinearRgba::rgb(0.08, 0.08, 0.08),
+                        emissive_texture: Some(tex.clone()),
+                        perceptual_roughness: 0.45,
+                        ..default()
+                    })
+                })
+                .collect();
+
+            let rot_pos_x = Quat::from_rotation_y(std::f32::consts::FRAC_PI_2)
+                * Quat::from_rotation_x(std::f32::consts::FRAC_PI_2);
+            let rot_neg_x = Quat::from_rotation_y(-std::f32::consts::FRAC_PI_2)
+                * Quat::from_rotation_x(std::f32::consts::FRAC_PI_2);
+            let rot_pos_z = Quat::from_rotation_x(std::f32::consts::FRAC_PI_2);
+            let rot_neg_z = Quat::from_rotation_y(std::f32::consts::PI)
+                * Quat::from_rotation_x(std::f32::consts::FRAC_PI_2);
+
             for (idx, b) in buildings.iter().enumerate() {
                 let mat = bldg_mats[idx % bldg_mats.len()].clone();
+                let front_mat = front_mats
+                    .get(idx % front_mats.len().max(1))
+                    .cloned();
+                let side_mat = if side_mats.is_empty() {
+                    None
+                } else {
+                    Some(side_mats[idx % side_mats.len()].clone())
+                };
+
                 commands
                     .spawn((
                         RaceEntity,
@@ -792,6 +1007,46 @@ pub fn spawn_scenery_props(
                             Transform::from_xyz(0.0, b.size[1] * 0.5 + 0.3, 0.0)
                                 .with_scale(Vec3::new(b.size[0] + 0.4, 0.6, b.size[2] + 0.4)),
                         ));
+
+                        // House/shopfront photo facades on the road-facing +-X walls
+                        if let Some(fmat) = front_mat {
+                            let facade_scale = Vec3::new(b.size[2] * 0.94, 1.0, b.size[1] * 0.92);
+                            p.spawn((
+                                Mesh3d(unit_wall.clone()),
+                                MeshMaterial3d(fmat.clone()),
+                                Transform::from_xyz(b.size[0] * 0.5 + 0.05, 0.0, 0.0)
+                                    .with_rotation(rot_pos_x)
+                                    .with_scale(facade_scale),
+                            ));
+                            p.spawn((
+                                Mesh3d(unit_wall.clone()),
+                                MeshMaterial3d(fmat),
+                                Transform::from_xyz(-b.size[0] * 0.5 - 0.05, 0.0, 0.0)
+                                    .with_rotation(rot_neg_x)
+                                    .with_scale(facade_scale),
+                            ));
+                        }
+
+                        // Advertising / sponsor or custom side photos on the oncoming +-Z walls
+                        if let Some(smat) = side_mat {
+                            let ad_h = (b.size[1] * 0.42).clamp(3.0, 7.5);
+                            let ad_scale = Vec3::new(b.size[0] * 0.86, 1.0, ad_h);
+                            let ad_y = -b.size[1] * 0.10;
+                            p.spawn((
+                                Mesh3d(unit_wall.clone()),
+                                MeshMaterial3d(smat.clone()),
+                                Transform::from_xyz(0.0, ad_y, b.size[2] * 0.5 + 0.05)
+                                    .with_rotation(rot_pos_z)
+                                    .with_scale(ad_scale),
+                            ));
+                            p.spawn((
+                                Mesh3d(unit_wall.clone()),
+                                MeshMaterial3d(smat),
+                                Transform::from_xyz(0.0, ad_y, -b.size[2] * 0.5 - 0.05)
+                                    .with_rotation(rot_neg_z)
+                                    .with_scale(ad_scale),
+                            ));
+                        }
                     });
             }
         }
@@ -813,5 +1068,13 @@ mod tests {
             }
         }
         assert!(has_bright_chevron);
+    }
+
+    #[test]
+    fn procedural_building_facade_has_valid_size() {
+        for v in 0..3 {
+            let bytes = render_procedural_building_facade_rgba(v);
+            assert_eq!(bytes.len(), (FACADE_W * FACADE_H * 4) as usize);
+        }
     }
 }
