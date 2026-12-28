@@ -7,6 +7,7 @@ pub mod weather;
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
+use bevy::render::view::NoIndirectDrawing;
 
 use crate::character::custom::CustomHumanConfig;
 use crate::character::face_texture::FaceTextureStore;
@@ -143,7 +144,8 @@ fn begin_track_loading(
         active_weather.0,
     );
 
-    // Spawn RaceCamera (Msaa::Off avoids DX12 ResolveSubresource #1422 error)
+    // Spawn RaceCamera (Msaa::Off avoids DX12 ResolveSubresource #1422;
+    // NoIndirectDrawing avoids Bevy 0.16 mobile Vulkan indirect-draw flicker)
     let start_tf = spline.grid_transform(0);
     let cam_pos = start_tf.transform_point(Vec3::new(0.0, 3.2, 7.4));
     commands.spawn((
@@ -151,6 +153,7 @@ fn begin_track_loading(
         RaceCamera,
         Camera3d::default(),
         Msaa::Off,
+        NoIndirectDrawing,
         Transform::from_translation(cam_pos).looking_at(start_tf.translation, Vec3::Y),
     ));
 }

@@ -16,7 +16,7 @@
         android:usesCleartextTraffic="true">
         <activity
             android:name=".MainActivity"
-            android:configChanges="orientation|keyboardHidden|screenSize|keyboard|navigation|smallestScreenSize|screenLayout|uiMode"
+            android:configChanges="orientation|keyboardHidden|screenSize|keyboard|navigation|smallestScreenSize|screenLayout|uiMode|density|fontScale|layoutDirection"
             android:exported="true"
             android:screenOrientation="sensorLandscape">
             <meta-data

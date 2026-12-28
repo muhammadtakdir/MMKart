@@ -6,6 +6,7 @@ pub mod loading;
 pub mod lobby;
 pub mod menu;
 
+use bevy::input::mouse::{MouseScrollUnit, MouseWheel};
 use bevy::prelude::*;
 
 use crate::state::{AppState, MenuEntity};
@@ -55,11 +56,32 @@ pub enum ButtonTone {
     Active,
 }
 
+#[derive(Component)]
+pub struct ScrollablePanel;
+
+#[derive(Resource, Default)]
+pub struct PanelScrollState {
+    pub active_touch_id: Option<u64>,
+    pub last_touch_y: f32,
+}
+
+pub fn compute_clamped_scroll_y(
+    current_y: f32,
+    delta_y: f32,
+    content_h: f32,
+    viewport_h: f32,
+    inverse_scale: f32,
+) -> f32 {
+    let max_y = ((content_h - viewport_h) * inverse_scale).max(0.0);
+    (current_y + delta_y).clamp(0.0, max_y)
+}
+
 pub struct UiPlugin;
 
 impl Plugin for UiPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<RebindState>()
+            .init_resource::<PanelScrollState>()
             .init_resource::<TouchWheelTexture>()
             .add_systems(Startup, init_touch_wheel_texture)
             .add_systems(OnEnter(AppState::MainMenu), setup_main_menu)
@@ -80,7 +102,7 @@ impl Plugin for UiPlugin {
             .add_systems(OnExit(AppState::Racing), cleanup_hud)
             .add_systems(OnEnter(AppState::RaceFinished), setup_finish_overlay)
             .add_systems(OnExit(AppState::RaceFinished), cleanup_menu_entities)
-            .add_systems(Update, style_button_interactions)
+            .add_systems(Update, (style_button_interactions, handle_scrollable_panels))
             .add_systems(
                 Update,
                 handle_main_menu_actions.run_if(in_state(AppState::MainMenu)),
@@ -142,9 +164,116 @@ impl Plugin for UiPlugin {
     }
 }
 
-pub fn cleanup_menu_entities(mut commands: Commands, query: Query<Entity, With<MenuEntity>>) {
+pub fn cleanup_menu_entities(
+    mut commands: Commands,
+    mut scroll_state: ResMut<PanelScrollState>,
+    query: Query<Entity, With<MenuEntity>>,
+) {
+    scroll_state.active_touch_id = None;
     for entity in &query {
         commands.entity(entity).despawn();
+    }
+}
+
+pub fn spawn_scrollable_panel(
+    parent: &mut ChildSpawnerCommands,
+    width: Val,
+    max_width: Val,
+    padding: f32,
+    row_gap: f32,
+    build_contents: impl FnOnce(&mut ChildSpawnerCommands),
+) {
+    parent
+        .spawn((
+            ScrollablePanel,
+            ScrollPosition::default(),
+            Node {
+                width,
+                max_width,
+                height: Val::Percent(100.0),
+                padding: UiRect::all(Val::Px(padding)),
+                flex_direction: FlexDirection::Column,
+                overflow: Overflow::scroll_y(),
+                border: UiRect::all(Val::Px(1.0)),
+                ..default()
+            },
+            BackgroundColor(BG_PANEL),
+            BorderColor(BORDER_HAIRLINE),
+            BorderRadius::all(Val::Px(12.0)),
+        ))
+        .with_children(|scroller| {
+            scroller
+                .spawn(Node {
+                    width: Val::Percent(100.0),
+                    min_height: Val::Percent(100.0),
+                    flex_direction: FlexDirection::Column,
+                    row_gap: Val::Px(row_gap),
+                    flex_shrink: 0.0,
+                    ..default()
+                })
+                .with_children(build_contents);
+        });
+}
+
+pub fn handle_scrollable_panels(
+    mut wheel_events: EventReader<MouseWheel>,
+    touches: Res<Touches>,
+    mut scroll_state: ResMut<PanelScrollState>,
+    mut panels: Query<(&mut ScrollPosition, &ComputedNode), With<ScrollablePanel>>,
+) {
+    let mut wheel_delta_y = 0.0_f32;
+    for ev in wheel_events.read() {
+        wheel_delta_y += match ev.unit {
+            MouseScrollUnit::Line => -ev.y * 30.0,
+            MouseScrollUnit::Pixel => -ev.y,
+        };
+    }
+
+    if wheel_delta_y.abs() > 0.01 {
+        for (mut scroll, computed) in &mut panels {
+            scroll.offset_y = compute_clamped_scroll_y(
+                scroll.offset_y,
+                wheel_delta_y,
+                computed.content_size().y,
+                computed.size().y,
+                computed.inverse_scale_factor(),
+            );
+        }
+    }
+
+    if panels.is_empty() {
+        scroll_state.active_touch_id = None;
+        return;
+    }
+
+    // Track finger swipe vertically anywhere on screen (including open 3D preview area)
+    if scroll_state.active_touch_id.is_none() {
+        if let Some(t) = touches.iter_just_pressed().next() {
+            scroll_state.active_touch_id = Some(t.id());
+            scroll_state.last_touch_y = t.position().y;
+        }
+    }
+
+    if let Some(tid) = scroll_state.active_touch_id {
+        if let Some(t) = touches.get_pressed(tid) {
+            let pos = t.position();
+            let dy = pos.y - scroll_state.last_touch_y;
+            scroll_state.last_touch_y = pos.y;
+            if dy.abs() > 0.5 {
+                // Finger swiping up (dy < 0) scrolls content downward (offset_y increases)
+                for (mut scroll, computed) in &mut panels {
+                    scroll.offset_y = compute_clamped_scroll_y(
+                        scroll.offset_y,
+                        -dy,
+                        computed.content_size().y,
+                        computed.size().y,
+                        computed.inverse_scale_factor(),
+                    );
+                }
+            }
+        } else {
+            scroll_state.active_touch_id = None;
+        }
     }
 }
 
@@ -283,5 +412,13 @@ mod tests {
             update_character_select_labels,
         ));
         schedule.initialize(&mut world).expect("UI systems should have disjoint queries");
+    }
+
+    #[test]
+    fn scroll_y_clamps_to_overflow_bounds() {
+        assert_eq!(compute_clamped_scroll_y(0.0, 40.0, 640.0, 360.0, 1.0), 40.0);
+        assert_eq!(compute_clamped_scroll_y(250.0, 90.0, 640.0, 360.0, 1.0), 280.0);
+        assert_eq!(compute_clamped_scroll_y(15.0, -50.0, 640.0, 360.0, 1.0), 0.0);
+        assert_eq!(compute_clamped_scroll_y(0.0, 40.0, 300.0, 400.0, 1.0), 0.0);
     }
 }

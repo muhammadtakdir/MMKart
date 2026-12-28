@@ -124,6 +124,12 @@ pub struct HudDriftFill;
 #[derive(Component)]
 pub struct TouchSteeringWheelVisual;
 
+#[derive(Component, Clone, Copy)]
+pub struct TouchPadStyle {
+    pub normal: Color,
+    pub pressed: Color,
+}
+
 #[derive(Component)]
 pub enum HudBtn {
     ToggleCamera,
@@ -518,8 +524,11 @@ fn spawn_steering_wheel_widget(parent: &mut ChildSpawnerCommands, wheel_tex: &Ha
                         halves
                             .spawn((
                                 Button,
-                                ButtonTone::Secondary,
                                 btn,
+                                TouchPadStyle {
+                                    normal: Color::NONE,
+                                    pressed: Color::srgba(1.0, 1.0, 1.0, 0.16),
+                                },
                                 Node {
                                     width: Val::Percent(50.0),
                                     height: Val::Percent(100.0),
@@ -528,7 +537,7 @@ fn spawn_steering_wheel_widget(parent: &mut ChildSpawnerCommands, wheel_tex: &Ha
                                     padding: UiRect::bottom(Val::Px(6.0)),
                                     ..default()
                                 },
-                                BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.01)),
+                                BackgroundColor(Color::NONE),
                             ))
                             .with_children(|b| {
                                 b.spawn((
@@ -537,7 +546,7 @@ fn spawn_steering_wheel_widget(parent: &mut ChildSpawnerCommands, wheel_tex: &Ha
                                         font_size: 16.0,
                                         ..default()
                                     },
-                                    TextColor(Color::srgba(0.95, 0.96, 0.98, 0.72)),
+                                    TextColor(Color::srgba(0.95, 0.96, 0.98, 0.85)),
                                 ));
                             });
                     }
@@ -598,11 +607,20 @@ fn spawn_touch_pad(
     height: f32,
     bg_color: Color,
 ) {
+    let pressed_color = Color::srgba(
+        (bg_color.to_srgba().red + 0.14).min(1.0),
+        (bg_color.to_srgba().green + 0.14).min(1.0),
+        (bg_color.to_srgba().blue + 0.14).min(1.0),
+        1.0,
+    );
     parent
         .spawn((
             Button,
-            ButtonTone::Secondary,
             btn,
+            TouchPadStyle {
+                normal: bg_color,
+                pressed: pressed_color,
+            },
             Node {
                 min_width: Val::Px(width),
                 min_height: Val::Px(height),
@@ -804,7 +822,17 @@ pub fn update_touch_controls(
     time: Res<Time>,
     touches: Res<Touches>,
     mut touch: ResMut<TouchInputState>,
-    touch_btns: Query<(&Interaction, &ComputedNode, &GlobalTransform, &TouchControlBtn), With<Button>>,
+    mut touch_btns: Query<
+        (
+            &Interaction,
+            &ComputedNode,
+            &GlobalTransform,
+            &TouchControlBtn,
+            &TouchPadStyle,
+            &mut BackgroundColor,
+        ),
+        With<Button>,
+    >,
     mut wheel_vis_q: Query<&mut Transform, With<TouchSteeringWheelVisual>>,
 ) {
     touch.left = false;
@@ -813,7 +841,7 @@ pub fn update_touch_controls(
     touch.brake = false;
     touch.drift = false;
 
-    for (interaction, computed, gtf, btn) in &touch_btns {
+    for (interaction, computed, gtf, btn, pad_style, mut bg) in &mut touch_btns {
         let mut active = *interaction == Interaction::Pressed;
         let mut just_tapped = false;
 
@@ -835,6 +863,12 @@ pub fn update_touch_controls(
                 }
             }
         }
+
+        bg.0 = if active {
+            pad_style.pressed
+        } else {
+            pad_style.normal
+        };
 
         if !active {
             continue;

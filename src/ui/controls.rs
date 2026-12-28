@@ -8,8 +8,8 @@ use crate::controls::{BindKey, BindPadButton, ControlAction, ControlSettings, Ga
 use crate::i18n::{control_action_label, gamepad_preset_label, tr};
 use crate::state::{AppState, ControlsReturnState, Language, MenuEntity, RaceSettings};
 use crate::ui::{
-    spawn_compact_button, spawn_section_title, ButtonTone, ACCENT_RED, BG_CARD, BG_CONTROL,
-    BG_PANEL, BORDER_HAIRLINE, SEMANTIC_GREEN, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
+    spawn_compact_button, spawn_scrollable_panel, spawn_section_title, ButtonTone, ACCENT_RED,
+    BG_CARD, BG_CONTROL, BORDER_HAIRLINE, SEMANTIC_GREEN, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,20 +71,7 @@ pub fn setup_controls_settings(
             },
         ))
         .with_children(|root| {
-            root.spawn((
-                Node {
-                    width: Val::Px(560.0),
-                    padding: UiRect::all(Val::Px(14.0)),
-                    flex_direction: FlexDirection::Column,
-                    row_gap: Val::Px(5.0),
-                    border: UiRect::all(Val::Px(1.0)),
-                    ..default()
-                },
-                BackgroundColor(BG_PANEL),
-                BorderColor(BORDER_HAIRLINE),
-                BorderRadius::all(Val::Px(12.0)),
-            ))
-            .with_children(|panel| {
+            spawn_scrollable_panel(root, Val::Px(560.0), Val::Percent(95.0), 14.0, 5.0, |panel| {
                 panel
                     .spawn(Node {
                         justify_content: JustifyContent::SpaceBetween,

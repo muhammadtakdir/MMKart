@@ -1,4 +1,5 @@
 use bevy::prelude::*;
+use bevy::render::view::NoIndirectDrawing;
 
 use crate::character::custom::CustomHumanConfig;
 use crate::character::face_texture::FaceTextureStore;
@@ -36,18 +37,20 @@ pub fn setup_preview_stage(
         DirectionalLight {
             color: Color::srgb(1.0, 0.96, 0.90),
             illuminance: 11_000.0,
-            shadows_enabled: true,
+            shadows_enabled: !cfg!(target_os = "android"),
             ..default()
         },
         Transform::from_xyz(4.0, 7.0, -5.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
 
     // Positioned slightly right so left-aligned UI panels frame the kart cleanly.
-    // Msaa::Off prevents DX12 ResolveSubresource validation error #1422 on main_texture_a.
+    // Msaa::Off prevents DX12 ResolveSubresource validation error #1422 on main_texture_a;
+    // NoIndirectDrawing avoids Bevy 0.16 GPU-driven indirect culling flicker on mobile Vulkan GPUs.
     commands.spawn((
         PreviewEntity,
         Camera3d::default(),
         Msaa::Off,
+        NoIndirectDrawing,
         Transform::from_xyz(-0.9, 1.75, -4.3).looking_at(Vec3::new(-0.55, 0.72, 0.0), Vec3::Y),
     ));
 

@@ -15,8 +15,9 @@ use crate::state::{
 use crate::track::osm_import::CustomTrackStore;
 use crate::track::preview::TrackPreviewStore;
 use crate::ui::{
-    spawn_compact_button, spawn_section_title, spawn_styled_button, ButtonTone, BG_CARD,
-    BG_CONTROL, BG_PANEL, BORDER_HAIRLINE, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
+    spawn_compact_button, spawn_scrollable_panel, spawn_section_title, spawn_styled_button,
+    ButtonTone, BG_CARD, BG_CONTROL, BG_PANEL, BORDER_HAIRLINE, TEXT_MUTED, TEXT_PRIMARY,
+    TEXT_SECONDARY,
 };
 
 #[derive(Component)]
@@ -119,9 +120,9 @@ fn spawn_main_menu_ui(
             ];
             root.spawn(Node {
                 position_type: PositionType::Absolute,
-                left: Val::Px(436.0),
-                right: Val::Px(20.0),
-                top: Val::Px(18.0),
+                left: Val::Percent(58.0),
+                right: Val::Px(14.0),
+                top: Val::Px(14.0),
                 justify_content: JustifyContent::Center,
                 align_items: AlignItems::Center,
                 ..default()
@@ -130,7 +131,7 @@ fn spawn_main_menu_ui(
                 banner
                     .spawn((
                         Node {
-                            padding: UiRect::axes(Val::Px(26.0), Val::Px(8.0)),
+                            padding: UiRect::axes(Val::Px(22.0), Val::Px(6.0)),
                             flex_direction: FlexDirection::Row,
                             align_items: AlignItems::Center,
                             column_gap: Val::Px(2.0),
@@ -138,21 +139,26 @@ fn spawn_main_menu_ui(
                             ..default()
                         },
                         BackgroundColor(Color::srgba(0.08, 0.09, 0.12, 0.82)),
-                        BorderColor(BORDER_HAIRLINE),
+                        BorderColor(Color::srgba(0.96, 0.96, 0.97, 0.10)),
                         BorderRadius::all(Val::Px(14.0)),
                     ))
                     .with_children(|plaque| {
+                        let letter_size = if cfg!(target_os = "android") {
+                            38.0
+                        } else {
+                            50.0
+                        };
                         for (idx, (ch, col)) in title_letters.iter().enumerate() {
                             if idx == 2 {
                                 plaque.spawn(Node {
-                                    width: Val::Px(14.0),
+                                    width: Val::Px(12.0),
                                     ..default()
                                 });
                             }
                             plaque.spawn((
                                 Text::new(*ch),
                                 TextFont {
-                                    font_size: 52.0,
+                                    font_size: letter_size,
                                     ..default()
                                 },
                                 TextColor(*col),
@@ -161,20 +167,7 @@ fn spawn_main_menu_ui(
                     });
             });
 
-            root.spawn((
-                Node {
-                    width: Val::Px(416.0),
-                    padding: UiRect::all(Val::Px(16.0)),
-                    flex_direction: FlexDirection::Column,
-                    row_gap: Val::Px(6.0),
-                    border: UiRect::all(Val::Px(1.0)),
-                    ..default()
-                },
-                BackgroundColor(BG_PANEL),
-                BorderColor(BORDER_HAIRLINE),
-                BorderRadius::all(Val::Px(12.0)),
-            ))
-            .with_children(|panel| {
+            spawn_scrollable_panel(root, Val::Px(416.0), Val::Percent(56.0), 14.0, 6.0, |panel| {
                 panel.spawn((
                     Text::new(tr(lang, "Main Menu", "Menu Utama")),
                     TextFont {
@@ -211,7 +204,7 @@ fn spawn_main_menu_ui(
                             ..default()
                         },
                         BackgroundColor(BG_CARD),
-                        BorderColor(BORDER_HAIRLINE),
+                        BorderColor(Color::srgba(0.96, 0.96, 0.97, 0.10)),
                         BorderRadius::all(Val::Px(8.0)),
                     ))
                     .with_children(|card| {
@@ -521,20 +514,7 @@ pub fn setup_character_select(
             },
         ))
         .with_children(|root| {
-            root.spawn((
-                Node {
-                    width: Val::Px(476.0),
-                    padding: UiRect::all(Val::Px(14.0)),
-                    flex_direction: FlexDirection::Column,
-                    row_gap: Val::Px(5.0),
-                    border: UiRect::all(Val::Px(1.0)),
-                    ..default()
-                },
-                BackgroundColor(BG_PANEL),
-                BorderColor(BORDER_HAIRLINE),
-                BorderRadius::all(Val::Px(12.0)),
-            ))
-            .with_children(|panel| {
+            spawn_scrollable_panel(root, Val::Px(476.0), Val::Percent(64.0), 14.0, 5.0, |panel| {
                 panel
                     .spawn(Node {
                         justify_content: JustifyContent::SpaceBetween,
@@ -589,7 +569,7 @@ pub fn setup_character_select(
                                 ..default()
                             },
                             BackgroundColor(BG_CONTROL),
-                            BorderColor(BORDER_HAIRLINE),
+                            BorderColor(Color::srgba(0.96, 0.96, 0.97, 0.10)),
                             BorderRadius::all(Val::Px(8.0)),
                         ))
                         .with_children(|b| {

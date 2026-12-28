@@ -4,6 +4,7 @@ pub mod items;
 pub mod physics;
 
 use bevy::prelude::*;
+use bevy::render::view::NoIndirectDrawing;
 
 use crate::character::custom::CustomHumanConfig;
 use crate::character::face_texture::FaceTextureStore;
@@ -251,6 +252,7 @@ pub fn spawn_race_karts_and_items_for_track(
             RaceCamera,
             Camera3d::default(),
             Msaa::Off,
+            NoIndirectDrawing,
             Transform::from_translation(cam_pos).looking_at(start_tf.translation, Vec3::Y),
         ));
     }

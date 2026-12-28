@@ -14,6 +14,8 @@ use bevy::prelude::*;
 use bevy::render::settings::Backends;
 use bevy::render::settings::{RenderCreation, WgpuSettings};
 use bevy::render::RenderPlugin;
+#[cfg(target_os = "android")]
+use bevy::window::{MonitorSelection, PresentMode, WindowMode};
 
 use crate::audio::GameAudioPlugin;
 use crate::character::CharacterPlugin;
@@ -69,10 +71,21 @@ pub fn run_app() {
                     ..default()
                 })
                 .set(WindowPlugin {
-                    primary_window: Some(Window {
-                        title: "MMKart".into(),
-                        resolution: (1280.0, 720.0).into(),
-                        ..default()
+                    primary_window: Some({
+                        #[allow(unused_mut)]
+                        let mut win = Window {
+                            title: "MMKart".into(),
+                            resolution: (1280.0, 720.0).into(),
+                            ..default()
+                        };
+                        #[cfg(target_os = "android")]
+                        {
+                            // Keep swapchain strictly synced to SurfaceFlinger and avoid resize flicker
+                            win.present_mode = PresentMode::Fifo;
+                            win.resizable = false;
+                            win.mode = WindowMode::BorderlessFullscreen(MonitorSelection::Current);
+                        }
+                        win
                     }),
                     ..default()
                 }),

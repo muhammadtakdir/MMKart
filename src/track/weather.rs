@@ -218,7 +218,7 @@ pub fn apply_weather_lighting(
         DirectionalLight {
             color: sun_col,
             illuminance: sun_lux,
-            shadows_enabled: weather != WeatherKind::Rain,
+            shadows_enabled: !cfg!(target_os = "android") && weather != WeatherKind::Rain,
             ..default()
         },
         Transform::from_xyz(60.0, 120.0, 40.0).looking_at(Vec3::new(80.0, 0.0, 0.0), Vec3::Y),

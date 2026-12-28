@@ -10,8 +10,8 @@ use crate::controls::ControlSettings;
 use crate::i18n::tr;
 use crate::state::{AppState, CharacterId, MenuEntity, RaceSettings};
 use crate::ui::{
-    spawn_compact_button, spawn_section_title, spawn_styled_button, ButtonTone, BG_CARD, BG_PANEL,
-    BORDER_HAIRLINE, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
+    spawn_compact_button, spawn_scrollable_panel, spawn_section_title, spawn_styled_button,
+    ButtonTone, BG_CARD, BORDER_HAIRLINE, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
 };
 
 #[derive(Component)]
@@ -60,20 +60,7 @@ pub fn setup_customizer(
             },
         ))
         .with_children(|root| {
-            root.spawn((
-                Node {
-                    width: Val::Px(464.0),
-                    padding: UiRect::all(Val::Px(14.0)),
-                    flex_direction: FlexDirection::Column,
-                    row_gap: Val::Px(6.0),
-                    border: UiRect::all(Val::Px(1.0)),
-                    ..default()
-                },
-                BackgroundColor(BG_PANEL),
-                BorderColor(BORDER_HAIRLINE),
-                BorderRadius::all(Val::Px(12.0)),
-            ))
-            .with_children(|panel| {
+            spawn_scrollable_panel(root, Val::Px(464.0), Val::Percent(64.0), 14.0, 6.0, |panel| {
                 panel
                     .spawn(Node {
                         justify_content: JustifyContent::SpaceBetween,
