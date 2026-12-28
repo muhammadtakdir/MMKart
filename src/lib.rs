@@ -12,6 +12,8 @@ pub mod ui;
 use bevy::prelude::*;
 #[cfg(target_os = "windows")]
 use bevy::render::settings::Backends;
+#[cfg(target_os = "android")]
+use bevy::render::settings::WgpuSettingsPriority;
 use bevy::render::settings::{RenderCreation, WgpuSettings};
 use bevy::render::RenderPlugin;
 #[cfg(target_os = "android")]
@@ -56,6 +58,12 @@ pub fn run_app() {
         wgpu_settings.backends = Some(Backends::DX12);
     }
 
+    #[cfg(target_os = "android")]
+    {
+        // Favor compatibility/stability on low-end mobile GPUs (Adreno/Mali/PowerVR)
+        wgpu_settings.priority = WgpuSettingsPriority::Compatibility;
+    }
+
     App::new()
         .insert_resource(ClearColor(Color::srgb(0.45, 0.68, 0.88)))
         .insert_resource(settings)
@@ -68,6 +76,7 @@ pub fn run_app() {
             DefaultPlugins
                 .set(RenderPlugin {
                     render_creation: RenderCreation::Automatic(wgpu_settings),
+                    synchronous_pipeline_compilation: cfg!(target_os = "android"),
                     ..default()
                 })
                 .set(WindowPlugin {
@@ -80,8 +89,10 @@ pub fn run_app() {
                         };
                         #[cfg(target_os = "android")]
                         {
-                            // Keep swapchain strictly synced to SurfaceFlinger and avoid resize flicker
+                            // Keep swapchain strictly synced to SurfaceFlinger, avoid resize flicker,
+                            // and give low-end GPUs 3 queued frames to eliminate frame-drop flashes.
                             win.present_mode = PresentMode::Fifo;
+                            win.desired_maximum_frame_latency = std::num::NonZero::new(3);
                             win.resizable = false;
                             win.mode = WindowMode::BorderlessFullscreen(MonitorSelection::Current);
                         }

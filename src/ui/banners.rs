@@ -5,8 +5,8 @@ use crate::i18n::tr;
 use crate::state::{BannerReturnState, MenuEntity, RaceSettings};
 use crate::track::banners::SponsorBannerStore;
 use crate::ui::{
-    spawn_compact_button, spawn_scrollable_panel, spawn_section_title, ButtonTone, BG_CARD,
-    BG_PANEL, BORDER_HAIRLINE, SEMANTIC_GREEN, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
+    is_mobile_ui, spawn_compact_button, spawn_scrollable_panel, spawn_section_title, ButtonTone,
+    BG_CARD, BG_PANEL, BORDER_HAIRLINE, SEMANTIC_GREEN, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
 };
 
 #[derive(Component)]
@@ -48,7 +48,7 @@ pub fn setup_banner_manager(
             },
         ))
         .with_children(|root| {
-            spawn_scrollable_panel(root, Val::Px(560.0), Val::Percent(95.0), 16.0, 7.0, |panel| {
+            spawn_scrollable_panel(root, Val::Px(560.0), Val::Percent(95.0), 16.0, 7.0, is_mobile_ui(&settings), |panel| {
                 panel
                     .spawn(Node {
                         justify_content: JustifyContent::SpaceBetween,

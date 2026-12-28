@@ -2,6 +2,7 @@ pub mod banners;
 pub mod controls;
 pub mod customizer;
 pub mod hud;
+pub mod keyboard;
 pub mod loading;
 pub mod lobby;
 pub mod menu;
@@ -9,7 +10,11 @@ pub mod menu;
 use bevy::input::mouse::{MouseScrollUnit, MouseWheel};
 use bevy::prelude::*;
 
-use crate::state::{AppState, MenuEntity};
+use crate::state::{AppState, MenuEntity, RaceSettings};
+use crate::ui::keyboard::{
+    despawn_onscreen_keyboard, handle_onscreen_keyboard, sync_onscreen_keyboard,
+    OnScreenKeyboardRoot, VirtualKeyboardState,
+};
 use crate::ui::banners::{
     handle_banner_drag_and_drop, handle_banner_manager_actions, refresh_banner_manager_ui,
     setup_banner_manager,
@@ -22,8 +27,8 @@ use crate::ui::customizer::{
     handle_customizer_actions, setup_customizer, update_customizer_labels,
 };
 use crate::ui::hud::{
-    cleanup_hud, handle_finish_actions, handle_hud_buttons, init_touch_wheel_texture,
-    setup_finish_overlay, setup_hud, update_hud, update_touch_controls, TouchWheelTexture,
+    cleanup_hud, handle_finish_actions, handle_hud_buttons, init_hud_touch_icons,
+    setup_finish_overlay, setup_hud, update_hud, update_touch_controls, HudTouchIcons,
 };
 use crate::ui::loading::{
     cleanup_loading_screen, setup_loading_screen, update_loading_screen_ui,
@@ -59,6 +64,16 @@ pub enum ButtonTone {
 #[derive(Component)]
 pub struct ScrollablePanel;
 
+#[derive(Component, Clone, Copy)]
+pub enum ScrollStepBtn {
+    Up,
+    Down,
+}
+
+pub fn is_mobile_ui(settings: &RaceSettings) -> bool {
+    cfg!(target_os = "android") || settings.touch_controls
+}
+
 #[derive(Resource, Default)]
 pub struct PanelScrollState {
     pub active_touch_id: Option<u64>,
@@ -82,8 +97,9 @@ impl Plugin for UiPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<RebindState>()
             .init_resource::<PanelScrollState>()
-            .init_resource::<TouchWheelTexture>()
-            .add_systems(Startup, init_touch_wheel_texture)
+            .init_resource::<VirtualKeyboardState>()
+            .init_resource::<HudTouchIcons>()
+            .add_systems(Startup, init_hud_touch_icons)
             .add_systems(OnEnter(AppState::MainMenu), setup_main_menu)
             .add_systems(OnExit(AppState::MainMenu), cleanup_menu_entities)
             .add_systems(OnEnter(AppState::CharacterSelect), setup_character_select)
@@ -102,7 +118,15 @@ impl Plugin for UiPlugin {
             .add_systems(OnExit(AppState::Racing), cleanup_hud)
             .add_systems(OnEnter(AppState::RaceFinished), setup_finish_overlay)
             .add_systems(OnExit(AppState::RaceFinished), cleanup_menu_entities)
-            .add_systems(Update, (style_button_interactions, handle_scrollable_panels))
+            .add_systems(
+                Update,
+                (
+                    style_button_interactions,
+                    handle_scrollable_panels,
+                    sync_onscreen_keyboard,
+                    handle_onscreen_keyboard,
+                ),
+            )
             .add_systems(
                 Update,
                 handle_main_menu_actions.run_if(in_state(AppState::MainMenu)),
@@ -167,9 +191,12 @@ impl Plugin for UiPlugin {
 pub fn cleanup_menu_entities(
     mut commands: Commands,
     mut scroll_state: ResMut<PanelScrollState>,
+    mut kb_state: ResMut<VirtualKeyboardState>,
+    kb_roots: Query<Entity, With<OnScreenKeyboardRoot>>,
     query: Query<Entity, With<MenuEntity>>,
 ) {
     scroll_state.active_touch_id = None;
+    despawn_onscreen_keyboard(&mut commands, &mut kb_state, &kb_roots);
     for entity in &query {
         commands.entity(entity).despawn();
     }
@@ -181,8 +208,96 @@ pub fn spawn_scrollable_panel(
     max_width: Val,
     padding: f32,
     row_gap: f32,
+    full_screen: bool,
     build_contents: impl FnOnce(&mut ChildSpawnerCommands),
 ) {
+    if full_screen {
+        parent
+            .spawn(Node {
+                width: Val::Percent(100.0),
+                height: Val::Percent(100.0),
+                flex_direction: FlexDirection::Row,
+                column_gap: Val::Px(8.0),
+                align_items: AlignItems::Stretch,
+                ..default()
+            })
+            .with_children(|row| {
+                row.spawn((
+                    ScrollablePanel,
+                    ScrollPosition::default(),
+                    Node {
+                        flex_grow: 1.0,
+                        flex_basis: Val::Px(0.0),
+                        height: Val::Percent(100.0),
+                        padding: UiRect::all(Val::Px(padding)),
+                        flex_direction: FlexDirection::Column,
+                        overflow: Overflow::scroll_y(),
+                        border: UiRect::all(Val::Px(1.0)),
+                        ..default()
+                    },
+                    BackgroundColor(BG_PANEL),
+                    BorderColor(BORDER_HAIRLINE),
+                    BorderRadius::all(Val::Px(12.0)),
+                ))
+                .with_children(|scroller| {
+                    scroller
+                        .spawn(Node {
+                            width: Val::Percent(100.0),
+                            min_height: Val::Percent(100.0),
+                            flex_direction: FlexDirection::Column,
+                            row_gap: Val::Px(row_gap),
+                            flex_shrink: 0.0,
+                            ..default()
+                        })
+                        .with_children(build_contents);
+                });
+
+                // Slim vertical scroll rail with Up / Down tap buttons for easy mobile scrolling
+                row.spawn((
+                    Node {
+                        width: Val::Px(42.0),
+                        height: Val::Percent(100.0),
+                        flex_direction: FlexDirection::Column,
+                        justify_content: JustifyContent::SpaceBetween,
+                        row_gap: Val::Px(8.0),
+                        ..default()
+                    },
+                ))
+                .with_children(|rail| {
+                    for (label, step_btn) in [("^", ScrollStepBtn::Up), ("v", ScrollStepBtn::Down)]
+                    {
+                        rail.spawn((
+                            Button,
+                            ButtonTone::Secondary,
+                            step_btn,
+                            Node {
+                                width: Val::Percent(100.0),
+                                flex_grow: 1.0,
+                                justify_content: JustifyContent::Center,
+                                align_items: AlignItems::Center,
+                                border: UiRect::all(Val::Px(1.0)),
+                                ..default()
+                            },
+                            BackgroundColor(BG_CONTROL),
+                            BorderColor(BORDER_HAIRLINE),
+                            BorderRadius::all(Val::Px(10.0)),
+                        ))
+                        .with_children(|b| {
+                            b.spawn((
+                                Text::new(label),
+                                TextFont {
+                                    font_size: 20.0,
+                                    ..default()
+                                },
+                                TextColor(TEXT_PRIMARY),
+                            ));
+                        });
+                    }
+                });
+            });
+        return;
+    }
+
     parent
         .spawn((
             ScrollablePanel,
@@ -218,10 +333,21 @@ pub fn spawn_scrollable_panel(
 pub fn handle_scrollable_panels(
     mut wheel_events: EventReader<MouseWheel>,
     touches: Res<Touches>,
+    step_btns: Query<(&Interaction, &ScrollStepBtn), (Changed<Interaction>, With<Button>)>,
     mut scroll_state: ResMut<PanelScrollState>,
     mut panels: Query<(&mut ScrollPosition, &ComputedNode), With<ScrollablePanel>>,
 ) {
-    let mut wheel_delta_y = 0.0_f32;
+    let mut step_delta = 0.0_f32;
+    for (interaction, btn) in &step_btns {
+        if *interaction == Interaction::Pressed {
+            step_delta += match btn {
+                ScrollStepBtn::Up => -120.0,
+                ScrollStepBtn::Down => 120.0,
+            };
+        }
+    }
+
+    let mut wheel_delta_y = step_delta;
     for ev in wheel_events.read() {
         wheel_delta_y += match ev.unit {
             MouseScrollUnit::Line => -ev.y * 30.0,

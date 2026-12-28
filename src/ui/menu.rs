@@ -15,9 +15,9 @@ use crate::state::{
 use crate::track::osm_import::CustomTrackStore;
 use crate::track::preview::TrackPreviewStore;
 use crate::ui::{
-    spawn_compact_button, spawn_scrollable_panel, spawn_section_title, spawn_styled_button,
-    ButtonTone, BG_CARD, BG_CONTROL, BG_PANEL, BORDER_HAIRLINE, TEXT_MUTED, TEXT_PRIMARY,
-    TEXT_SECONDARY,
+    is_mobile_ui, spawn_compact_button, spawn_scrollable_panel, spawn_section_title,
+    spawn_styled_button, ButtonTone, BG_CARD, BG_CONTROL, BG_PANEL, BORDER_HAIRLINE, TEXT_MUTED,
+    TEXT_PRIMARY, TEXT_SECONDARY,
 };
 
 #[derive(Component)]
@@ -109,7 +109,8 @@ fn spawn_main_menu_ui(
             },
         ))
         .with_children(|root| {
-            // Centered colorful "MM Kart" marquee over the open 3D preview area
+            let mobile = is_mobile_ui(settings);
+            // Centered colorful "MM Kart" marquee over the open 3D preview area on desktop
             let title_letters: [(&str, Color); 6] = [
                 ("M", Color::srgb(1.00, 0.28, 0.28)),
                 ("M", Color::srgb(1.00, 0.86, 0.16)),
@@ -118,56 +119,89 @@ fn spawn_main_menu_ui(
                 ("r", Color::srgb(1.00, 0.56, 0.14)),
                 ("t", Color::srgb(1.00, 0.36, 0.72)),
             ];
-            root.spawn(Node {
-                position_type: PositionType::Absolute,
-                left: Val::Percent(58.0),
-                right: Val::Px(14.0),
-                top: Val::Px(14.0),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                ..default()
-            })
-            .with_children(|banner| {
-                banner
-                    .spawn((
-                        Node {
-                            padding: UiRect::axes(Val::Px(22.0), Val::Px(6.0)),
-                            flex_direction: FlexDirection::Row,
-                            align_items: AlignItems::Center,
-                            column_gap: Val::Px(2.0),
-                            border: UiRect::all(Val::Px(1.0)),
-                            ..default()
-                        },
-                        BackgroundColor(Color::srgba(0.08, 0.09, 0.12, 0.82)),
-                        BorderColor(Color::srgba(0.96, 0.96, 0.97, 0.10)),
-                        BorderRadius::all(Val::Px(14.0)),
-                    ))
-                    .with_children(|plaque| {
-                        let letter_size = if cfg!(target_os = "android") {
-                            38.0
-                        } else {
-                            50.0
-                        };
-                        for (idx, (ch, col)) in title_letters.iter().enumerate() {
-                            if idx == 2 {
-                                plaque.spawn(Node {
-                                    width: Val::Px(12.0),
-                                    ..default()
-                                });
+            if !mobile {
+                root.spawn(Node {
+                    position_type: PositionType::Absolute,
+                    left: Val::Percent(58.0),
+                    right: Val::Px(14.0),
+                    top: Val::Px(14.0),
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    ..default()
+                })
+                .with_children(|banner| {
+                    banner
+                        .spawn((
+                            Node {
+                                padding: UiRect::axes(Val::Px(22.0), Val::Px(6.0)),
+                                flex_direction: FlexDirection::Row,
+                                align_items: AlignItems::Center,
+                                column_gap: Val::Px(2.0),
+                                border: UiRect::all(Val::Px(1.0)),
+                                ..default()
+                            },
+                            BackgroundColor(Color::srgba(0.08, 0.09, 0.12, 0.82)),
+                            BorderColor(Color::srgba(0.96, 0.96, 0.97, 0.10)),
+                            BorderRadius::all(Val::Px(14.0)),
+                        ))
+                        .with_children(|plaque| {
+                            for (idx, (ch, col)) in title_letters.iter().enumerate() {
+                                if idx == 2 {
+                                    plaque.spawn(Node {
+                                        width: Val::Px(12.0),
+                                        ..default()
+                                    });
+                                }
+                                plaque.spawn((
+                                    Text::new(*ch),
+                                    TextFont {
+                                        font_size: 50.0,
+                                        ..default()
+                                    },
+                                    TextColor(*col),
+                                ));
                             }
-                            plaque.spawn((
-                                Text::new(*ch),
-                                TextFont {
-                                    font_size: letter_size,
-                                    ..default()
-                                },
-                                TextColor(*col),
-                            ));
-                        }
-                    });
-            });
+                        });
+                });
+            }
 
-            spawn_scrollable_panel(root, Val::Px(416.0), Val::Percent(56.0), 14.0, 6.0, |panel| {
+            spawn_scrollable_panel(root, Val::Px(416.0), Val::Percent(56.0), 14.0, 6.0, mobile, |panel| {
+                if mobile {
+                    panel
+                        .spawn((
+                            Node {
+                                width: Val::Percent(100.0),
+                                padding: UiRect::axes(Val::Px(14.0), Val::Px(6.0)),
+                                flex_direction: FlexDirection::Row,
+                                justify_content: JustifyContent::Center,
+                                align_items: AlignItems::Center,
+                                column_gap: Val::Px(2.0),
+                                border: UiRect::all(Val::Px(1.0)),
+                                ..default()
+                            },
+                            BackgroundColor(Color::srgba(0.06, 0.07, 0.10, 0.92)),
+                            BorderColor(BORDER_HAIRLINE),
+                            BorderRadius::all(Val::Px(10.0)),
+                        ))
+                        .with_children(|plaque| {
+                            for (idx, (ch, col)) in title_letters.iter().enumerate() {
+                                if idx == 2 {
+                                    plaque.spawn(Node {
+                                        width: Val::Px(10.0),
+                                        ..default()
+                                    });
+                                }
+                                plaque.spawn((
+                                    Text::new(*ch),
+                                    TextFont {
+                                        font_size: 32.0,
+                                        ..default()
+                                    },
+                                    TextColor(*col),
+                                ));
+                            }
+                        });
+                }
                 panel.spawn((
                     Text::new(tr(lang, "Main Menu", "Menu Utama")),
                     TextFont {
@@ -344,16 +378,13 @@ fn spawn_main_menu_ui(
                         );
                     });
 
-                #[cfg(not(target_os = "android"))]
-                {
-                    panel.spawn((Node { flex_grow: 1.0, ..default() },));
-                    spawn_styled_button(
-                        panel,
-                        tr(lang, "Exit", "Keluar"),
-                        ButtonTone::Secondary,
-                        MainMenuBtn::Quit,
-                    );
-                }
+                panel.spawn((Node { flex_grow: 1.0, ..default() },));
+                spawn_styled_button(
+                    panel,
+                    tr(lang, "Quit", "Keluar"),
+                    ButtonTone::Secondary,
+                    MainMenuBtn::Quit,
+                );
 
                 panel.spawn((
                     Text::new(tr(
@@ -430,17 +461,7 @@ pub fn handle_main_menu_actions(
             MainMenuBtn::ToggleTouch => {
                 settings.touch_controls = !settings.touch_controls;
                 save_profile(&settings, &custom, &controls);
-                let lang = settings.language;
-                for child in children.iter() {
-                    if let Ok(mut t) = text_q.get_mut(child) {
-                        **t = if settings.touch_controls {
-                            tr(lang, "Touch: On", "Sentuh: Aktif")
-                        } else {
-                            tr(lang, "Touch: Off", "Sentuh: Mati")
-                        }
-                        .to_string();
-                    }
-                }
+                rebuild_menu = true;
             }
             MainMenuBtn::ToggleTouchSide => {
                 settings.touch_steer_right = !settings.touch_steer_right;
@@ -514,7 +535,8 @@ pub fn setup_character_select(
             },
         ))
         .with_children(|root| {
-            spawn_scrollable_panel(root, Val::Px(476.0), Val::Percent(64.0), 14.0, 5.0, |panel| {
+            let mobile = is_mobile_ui(&settings);
+            spawn_scrollable_panel(root, Val::Px(476.0), Val::Percent(64.0), 14.0, 5.0, mobile, |panel| {
                 panel
                     .spawn(Node {
                         justify_content: JustifyContent::SpaceBetween,
@@ -834,66 +856,127 @@ pub fn setup_character_select(
                             CharSelectBtn::Back,
                         );
                     });
+
+                if mobile {
+                    if let Some(entry) = track_previews.entries.get(&settings.selected_track) {
+                        panel
+                            .spawn((
+                                Node {
+                                    width: Val::Percent(100.0),
+                                    padding: UiRect::all(Val::Px(10.0)),
+                                    flex_direction: FlexDirection::Column,
+                                    row_gap: Val::Px(6.0),
+                                    border: UiRect::all(Val::Px(1.0)),
+                                    ..default()
+                                },
+                                BackgroundColor(BG_CARD),
+                                BorderColor(BORDER_HAIRLINE),
+                                BorderRadius::all(Val::Px(10.0)),
+                            ))
+                            .with_children(|card| {
+                                card.spawn((
+                                    TrackPreviewTitleText,
+                                    Text::new(format!(
+                                        "{} - {}",
+                                        tr(lang, "Track Preview", "Pratinjau Lintasan"),
+                                        custom_tracks.label_for(settings.selected_track)
+                                    )),
+                                    TextFont {
+                                        font_size: 13.0,
+                                        ..default()
+                                    },
+                                    TextColor(TEXT_PRIMARY),
+                                ));
+                                card.spawn((
+                                    TrackPreviewImage,
+                                    ImageNode::new(entry.texture.clone()),
+                                    Node {
+                                        width: Val::Px(240.0),
+                                        height: Val::Px(140.0),
+                                        ..default()
+                                    },
+                                    BorderRadius::all(Val::Px(8.0)),
+                                ));
+                                card.spawn((
+                                    TrackPreviewStatsText,
+                                    Text::new(format!(
+                                        "{}: {:.0} m  |  {}: {:.1} m  |  Boosts: 4",
+                                        tr(lang, "Length", "Panjang"),
+                                        entry.length_m,
+                                        tr(lang, "Peak Elev", "Elevasi"),
+                                        entry.max_elevation_m
+                                    )),
+                                    TextFont {
+                                        font_size: 11.5,
+                                        ..default()
+                                    },
+                                    TextColor(TEXT_MUTED),
+                                ));
+                            });
+                    }
+                }
             });
 
-            // Bottom-right Track Preview minimap card
-            if let Some(entry) = track_previews.entries.get(&settings.selected_track) {
-                root.spawn((
-                    Node {
-                        position_type: PositionType::Absolute,
-                        right: Val::Px(24.0),
-                        bottom: Val::Px(24.0),
-                        width: Val::Px(296.0),
-                        padding: UiRect::all(Val::Px(14.0)),
-                        flex_direction: FlexDirection::Column,
-                        row_gap: Val::Px(8.0),
-                        border: UiRect::all(Val::Px(1.0)),
-                        ..default()
-                    },
-                    BackgroundColor(BG_PANEL),
-                    BorderColor(BORDER_HAIRLINE),
-                    BorderRadius::all(Val::Px(12.0)),
-                ))
-                .with_children(|card| {
-                    card.spawn((
-                        TrackPreviewTitleText,
-                        Text::new(format!(
-                            "{} - {}",
-                            tr(lang, "Track Preview", "Pratinjau Lintasan"),
-                            custom_tracks.label_for(settings.selected_track)
-                        )),
-                        TextFont {
-                            font_size: 13.0,
-                            ..default()
-                        },
-                        TextColor(TEXT_PRIMARY),
-                    ));
-                    card.spawn((
-                        TrackPreviewImage,
-                        ImageNode::new(entry.texture.clone()),
+            // Bottom-right Track Preview minimap card on desktop
+            if !mobile {
+                if let Some(entry) = track_previews.entries.get(&settings.selected_track) {
+                    root.spawn((
                         Node {
-                            width: Val::Px(264.0),
-                            height: Val::Px(160.0),
+                            position_type: PositionType::Absolute,
+                            right: Val::Px(24.0),
+                            bottom: Val::Px(24.0),
+                            width: Val::Px(296.0),
+                            padding: UiRect::all(Val::Px(14.0)),
+                            flex_direction: FlexDirection::Column,
+                            row_gap: Val::Px(8.0),
+                            border: UiRect::all(Val::Px(1.0)),
                             ..default()
                         },
-                        BorderRadius::all(Val::Px(8.0)),
-                    ));
-                    card.spawn((
-                        TrackPreviewStatsText,
-                        Text::new(format!(
-                            "{}: {:.0} m  |  {}: {:.1} m  |  Boosts: 4",
-                            tr(lang, "Length", "Panjang"),
-                            entry.length_m,
-                            tr(lang, "Peak Elev", "Elevasi"),
-                            entry.max_elevation_m
-                        )),
-                        TextFont {
-                            font_size: 11.5,
-                            ..default()
-                        },
-                        TextColor(TEXT_MUTED),
-                    ));
-                });
+                        BackgroundColor(BG_PANEL),
+                        BorderColor(BORDER_HAIRLINE),
+                        BorderRadius::all(Val::Px(12.0)),
+                    ))
+                    .with_children(|card| {
+                        card.spawn((
+                            TrackPreviewTitleText,
+                            Text::new(format!(
+                                "{} - {}",
+                                tr(lang, "Track Preview", "Pratinjau Lintasan"),
+                                custom_tracks.label_for(settings.selected_track)
+                            )),
+                            TextFont {
+                                font_size: 13.0,
+                                ..default()
+                            },
+                            TextColor(TEXT_PRIMARY),
+                        ));
+                        card.spawn((
+                            TrackPreviewImage,
+                            ImageNode::new(entry.texture.clone()),
+                            Node {
+                                width: Val::Px(264.0),
+                                height: Val::Px(160.0),
+                                ..default()
+                            },
+                            BorderRadius::all(Val::Px(8.0)),
+                        ));
+                        card.spawn((
+                            TrackPreviewStatsText,
+                            Text::new(format!(
+                                "{}: {:.0} m  |  {}: {:.1} m  |  Boosts: 4",
+                                tr(lang, "Length", "Panjang"),
+                                entry.length_m,
+                                tr(lang, "Peak Elev", "Elevasi"),
+                                entry.max_elevation_m
+                            )),
+                            TextFont {
+                                font_size: 11.5,
+                                ..default()
+                            },
+                            TextColor(TEXT_MUTED),
+                        ));
+                    });
+                }
             }
         });
 }

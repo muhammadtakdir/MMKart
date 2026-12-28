@@ -15,6 +15,19 @@ use crate::track::spline::TrackSpline;
 const FACADE_W: u32 = 256;
 const FACADE_H: u32 = 256;
 
+#[derive(Component, Debug, Clone, Copy)]
+pub enum SolidObstacle {
+    Cylinder {
+        center: Vec2,
+        radius: f32,
+    },
+    OrientedBox {
+        center: Vec2,
+        half_extents: Vec2,
+        yaw: f32,
+    },
+}
+
 #[derive(Resource, Default)]
 pub struct BuildingFacadeStore {
     pub front_textures: Vec<Handle<Image>>,
@@ -689,6 +702,17 @@ pub fn spawn_track_road_and_gantry(
             }
         });
 
+    for side in [-1.0_f32, 1.0_f32] {
+        let pillar_pos = start_sample.pos + start_sample.right * (side * half_w);
+        commands.spawn((
+            RaceEntity,
+            SolidObstacle::Cylinder {
+                center: Vec2::new(pillar_pos.x, pillar_pos.z),
+                radius: 0.62,
+            },
+        ));
+    }
+
     // Guardrail posts & Boost Pads
 }
 
@@ -894,11 +918,11 @@ pub fn spawn_scenery_props(
             for i in (3..spline.samples.len()).step_by(tree_step) {
                 let s = &spline.samples[i];
                 let side = if (i / 9) % 2 == 0 { 1.0 } else { -1.0 };
-                let dist_out = s.road_width * 0.5 + 11.5 + ((i * 7) % 10) as f32;
+                let dist_out = s.road_width * 0.5 + 8.5 + ((i * 7) % 9) as f32;
                 let base_pos = s.pos + s.right * (side * dist_out) - Vec3::Y * 0.4;
                 // Ensure prop is not near any other segment of the road
                 let check = spline.project_point(base_pos);
-                if check.lateral.abs() < check.road_half_width + 7.5 {
+                if check.lateral.abs() < check.road_half_width + 6.8 {
                     continue;
                 }
                 let scale = 0.85 + ((i % 5) as f32) * 0.14;
@@ -910,6 +934,10 @@ pub fn spawn_scenery_props(
                 commands
                     .spawn((
                         RaceEntity,
+                        SolidObstacle::Cylinder {
+                            center: Vec2::new(base_pos.x, base_pos.z),
+                            radius: 0.70 * scale,
+                        },
                         Transform::from_translation(base_pos).with_scale(Vec3::splat(scale)),
                         Visibility::default(),
                     ))
@@ -960,6 +988,10 @@ pub fn spawn_scenery_props(
                 commands
                     .spawn((
                         RaceEntity,
+                        SolidObstacle::Cylinder {
+                            center: Vec2::new(base_pos.x, base_pos.z),
+                            radius: 2.35 * scale,
+                        },
                         Transform::from_translation(base_pos).with_scale(Vec3::splat(scale)),
                         Visibility::default(),
                     ))
@@ -1118,6 +1150,11 @@ pub fn spawn_scenery_props(
                 commands
                     .spawn((
                         RaceEntity,
+                        SolidObstacle::OrientedBox {
+                            center: Vec2::new(b.pos[0], b.pos[2]),
+                            half_extents: Vec2::new(b.size[0] * 0.5, b.size[2] * 0.5),
+                            yaw: b.yaw,
+                        },
                         Transform::from_xyz(b.pos[0], b.pos[1], b.pos[2])
                             .with_rotation(Quat::from_rotation_y(b.yaw)),
                         Visibility::default(),

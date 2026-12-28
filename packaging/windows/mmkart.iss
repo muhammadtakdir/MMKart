@@ -24,7 +24,8 @@ OutputBaseFilename=MMKart-windows-x86_64-setup
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
-UninstallDisplayIcon={app}\mmkart.exe
+SetupIconFile=..\..\assets\icon\mmkart.ico
+UninstallDisplayIcon={app}\assets\icon\mmkart.ico
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
@@ -36,11 +37,11 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Source: "{#StageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\MMKart"; Filename: "{app}\mmkart.exe"; WorkingDir: "{app}"
+Name: "{group}\MMKart"; Filename: "{app}\mmkart.exe"; WorkingDir: "{app}"; IconFilename: "{app}\assets\icon\mmkart.ico"
 Name: "{group}\MMKart Assets Folder"; Filename: "{app}\assets"
 Name: "{group}\MMKart User Guide"; Filename: "{app}\docs\PANDUAN_MMKART.md"
 Name: "{group}\Uninstall MMKart"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\MMKart"; Filename: "{app}\mmkart.exe"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{autodesktop}\MMKart"; Filename: "{app}\mmkart.exe"; WorkingDir: "{app}"; IconFilename: "{app}\assets\icon\mmkart.ico"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\mmkart.exe"; Description: "{cm:LaunchProgram,MMKart}"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent

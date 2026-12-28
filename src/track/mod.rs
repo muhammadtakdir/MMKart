@@ -5,6 +5,7 @@ pub mod preview;
 pub mod spline;
 pub mod weather;
 
+use bevy::core_pipeline::tonemapping::{DebandDither, Tonemapping};
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::render::view::NoIndirectDrawing;
@@ -145,7 +146,7 @@ fn begin_track_loading(
     );
 
     // Spawn RaceCamera (Msaa::Off avoids DX12 ResolveSubresource #1422;
-    // NoIndirectDrawing avoids Bevy 0.16 mobile Vulkan indirect-draw flicker)
+    // NoIndirectDrawing + disabled Android tonemapping/dither stabilize low-end mobile GPUs)
     let start_tf = spline.grid_transform(0);
     let cam_pos = start_tf.transform_point(Vec3::new(0.0, 3.2, 7.4));
     commands.spawn((
@@ -154,6 +155,16 @@ fn begin_track_loading(
         Camera3d::default(),
         Msaa::Off,
         NoIndirectDrawing,
+        if cfg!(target_os = "android") {
+            Tonemapping::None
+        } else {
+            Tonemapping::TonyMcMapface
+        },
+        if cfg!(target_os = "android") {
+            DebandDither::Disabled
+        } else {
+            DebandDither::Enabled
+        },
         Transform::from_translation(cam_pos).looking_at(start_tf.translation, Vec3::Y),
     ));
 }

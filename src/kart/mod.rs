@@ -3,6 +3,7 @@ pub mod camera;
 pub mod items;
 pub mod physics;
 
+use bevy::core_pipeline::tonemapping::{DebandDither, Tonemapping};
 use bevy::prelude::*;
 use bevy::render::view::NoIndirectDrawing;
 
@@ -253,6 +254,16 @@ pub fn spawn_race_karts_and_items_for_track(
             Camera3d::default(),
             Msaa::Off,
             NoIndirectDrawing,
+            if cfg!(target_os = "android") {
+                Tonemapping::None
+            } else {
+                Tonemapping::TonyMcMapface
+            },
+            if cfg!(target_os = "android") {
+                DebandDither::Disabled
+            } else {
+                DebandDither::Enabled
+            },
             Transform::from_translation(cam_pos).looking_at(start_tf.translation, Vec3::Y),
         ));
     }

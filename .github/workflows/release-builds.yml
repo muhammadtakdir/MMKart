@@ -125,10 +125,11 @@ jobs:
           tar -czf dist/MMKart-linux-x86_64-portable.tar.gz -C dist MMKart-linux-x86_64-portable
 
           DEB_ROOT="dist/deb_pkg"
-          mkdir -p "$DEB_ROOT/DEBIAN" "$DEB_ROOT/opt/mmkart/docs" "$DEB_ROOT/usr/bin" "$DEB_ROOT/usr/share/applications"
+          mkdir -p "$DEB_ROOT/DEBIAN" "$DEB_ROOT/opt/mmkart/docs" "$DEB_ROOT/usr/bin" "$DEB_ROOT/usr/share/applications" "$DEB_ROOT/usr/share/icons/hicolor/256x256/apps"
           cp target/release/mmkart "$DEB_ROOT/opt/mmkart/mmkart"
           chmod +x "$DEB_ROOT/opt/mmkart/mmkart"
           cp -r assets tools "$DEB_ROOT/opt/mmkart/"
+          cp assets/icon/mmkart_256.png "$DEB_ROOT/usr/share/icons/hicolor/256x256/apps/mmkart.png"
           cp docs/PANDUAN_MMKART.md "$DEB_ROOT/opt/mmkart/docs/"
           cp LICENSE THIRD_PARTY_LICENSES.md README.md "$DEB_ROOT/opt/mmkart/"
 
@@ -151,6 +152,7 @@ jobs:
           Name=MMKart
           Comment=3D Arcade Kart Racer in Rust + Bevy
           Exec=/usr/bin/mmkart
+          Icon=mmkart
           Terminal=false
           Categories=Game;ArcadeGame;
           EOF

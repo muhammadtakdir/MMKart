@@ -10,8 +10,9 @@ use crate::controls::ControlSettings;
 use crate::i18n::tr;
 use crate::state::{AppState, CharacterId, MenuEntity, RaceSettings};
 use crate::ui::{
-    spawn_compact_button, spawn_scrollable_panel, spawn_section_title, spawn_styled_button,
-    ButtonTone, BG_CARD, BORDER_HAIRLINE, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
+    is_mobile_ui, spawn_compact_button, spawn_scrollable_panel, spawn_section_title,
+    spawn_styled_button, ButtonTone, BG_CARD, BORDER_HAIRLINE, TEXT_MUTED, TEXT_PRIMARY,
+    TEXT_SECONDARY,
 };
 
 #[derive(Component)]
@@ -60,7 +61,7 @@ pub fn setup_customizer(
             },
         ))
         .with_children(|root| {
-            spawn_scrollable_panel(root, Val::Px(464.0), Val::Percent(64.0), 14.0, 6.0, |panel| {
+            spawn_scrollable_panel(root, Val::Px(464.0), Val::Percent(64.0), 14.0, 6.0, is_mobile_ui(&settings), |panel| {
                 panel
                     .spawn(Node {
                         justify_content: JustifyContent::SpaceBetween,

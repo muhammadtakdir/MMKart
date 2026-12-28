@@ -6,7 +6,7 @@ use crate::character::models::{
 use crate::controls::{ControlAction, ControlSettings};
 use crate::kart::{Kart, KartInput, LocalPlayerKart, RaceClock, RemotePlayerKart, TouchInputState};
 use crate::state::{AppState, RaceEntryResult, RaceResults, RaceSettings};
-use crate::track::mesh::BoostPad;
+use crate::track::mesh::{BoostPad, SolidObstacle};
 use crate::track::spline::TrackSpline;
 use crate::track::ActiveTrack;
 
@@ -87,6 +87,72 @@ pub fn collect_local_input(
     input.steer = steer.clamp(-1.0, 1.0);
     input.drift = drift;
     input.use_item = use_item;
+}
+
+pub fn resolve_obstacle_collision(
+    kart_pos: Vec2,
+    kart_radius: f32,
+    obstacle: SolidObstacle,
+) -> Option<Vec2> {
+    match obstacle {
+        SolidObstacle::Cylinder { center, radius } => {
+            let delta = kart_pos - center;
+            let min_dist = kart_radius + radius;
+            let dist_sq = delta.length_squared();
+            if dist_sq >= min_dist * min_dist {
+                return None;
+            }
+            let dist = dist_sq.sqrt();
+            let dir = if dist > 0.0001 {
+                delta / dist
+            } else {
+                Vec2::X
+            };
+            Some(dir * (min_dist - dist))
+        }
+        SolidObstacle::OrientedBox {
+            center,
+            half_extents,
+            yaw,
+        } => {
+            // Quat::from_rotation_y(yaw) maps local (x, z) -> (x*c + z*s, -x*s + z*c)
+            let (s, c) = yaw.sin_cos();
+            let d = kart_pos - center;
+            let local_x = d.x * c - d.y * s;
+            let local_z = d.x * s + d.y * c;
+
+            let clamped_x = local_x.clamp(-half_extents.x, half_extents.x);
+            let clamped_z = local_z.clamp(-half_extents.y, half_extents.y);
+            let diff_x = local_x - clamped_x;
+            let diff_z = local_z - clamped_z;
+            let dist_sq = diff_x * diff_x + diff_z * diff_z;
+
+            if dist_sq >= kart_radius * kart_radius {
+                return None;
+            }
+
+            let (push_lx, push_lz) = if dist_sq > 1e-6 {
+                let dist = dist_sq.sqrt();
+                let overlap = kart_radius - dist;
+                (diff_x / dist * overlap, diff_z / dist * overlap)
+            } else {
+                // Inside box: push out along nearest face
+                let pen_x = half_extents.x - local_x.abs();
+                let pen_z = half_extents.y - local_z.abs();
+                if pen_x < pen_z {
+                    let sign = if local_x >= 0.0 { 1.0 } else { -1.0 };
+                    (sign * (pen_x + kart_radius), 0.0)
+                } else {
+                    let sign = if local_z >= 0.0 { 1.0 } else { -1.0 };
+                    (0.0, sign * (pen_z + kart_radius))
+                }
+            };
+
+            let push_wx = push_lx * c + push_lz * s;
+            let push_wz = -push_lx * s + push_lz * c;
+            Some(Vec2::new(push_wx, push_wz))
+        }
+    }
 }
 
 /// Core arcade kart step shared by live gameplay and unit tests.
@@ -198,9 +264,9 @@ pub fn step_kart_kinematics(
     let forward_xz = Vec3::new(-kart.yaw.sin(), 0.0, -kart.yaw.cos());
     transform.translation += forward_xz * kart.speed * dt;
 
-    // Project onto track spline for terrain height, guardrail bounds & lap progress
+    // Project onto track spline for terrain height, outer corridor bounds & lap progress
     let mut proj = spline.project_point(transform.translation);
-    let wall_limit = proj.road_half_width + 4.8;
+    let wall_limit = proj.road_half_width + 11.5;
     if proj.lateral.abs() > wall_limit {
         let sign = proj.lateral.signum();
         let excess = proj.lateral.abs() - wall_limit;
@@ -280,6 +346,7 @@ pub fn step_all_karts(
     settings: Res<RaceSettings>,
     mut race_clock: ResMut<RaceClock>,
     boost_pads: Query<&BoostPad>,
+    obstacles: Query<&SolidObstacle>,
     mut karts: Query<(Entity, &mut Kart, &mut Transform, &KartInput), Without<RemotePlayerKart>>,
     remote_karts: Query<&Kart, With<RemotePlayerKart>>,
     mut next_state: ResMut<NextState<AppState>>,
@@ -314,6 +381,29 @@ pub fn step_all_karts(
             speed_scale,
             dt,
         );
+
+        // Collide solidly with poles, houses/buildings, large trees & canyon spires
+        // (small roadside saplings/bushes have no SolidObstacle so karts drive right through)
+        let mut hit_solid = false;
+        let kart_radius = 1.05_f32;
+        for _pass in 0..2 {
+            let pos_xz = Vec2::new(tf.translation.x, tf.translation.z);
+            let mut moved = false;
+            for obs in &obstacles {
+                if let Some(push) = resolve_obstacle_collision(pos_xz, kart_radius, *obs) {
+                    tf.translation.x += push.x;
+                    tf.translation.z += push.y;
+                    hit_solid = true;
+                    moved = true;
+                }
+            }
+            if !moved {
+                break;
+            }
+        }
+        if hit_solid {
+            kart.speed *= 0.45;
+        }
 
         // Check boost pads
         let proj = active_track.spline.project_point(tf.translation);
@@ -537,7 +627,28 @@ mod tests {
         let input = KartInput::default();
         step_kart_kinematics(&mut kart, &mut tf, &input, &spline, 3, 1.0, 1.0, 1.0 / 30.0);
         let proj = spline.project_point(tf.translation);
-        assert!(proj.lateral.abs() <= proj.road_half_width + 4.9);
+        assert!(proj.lateral.abs() <= proj.road_half_width + 11.6);
+    }
+
+    #[test]
+    fn solid_obstacles_push_kart_out() {
+        let cyl = SolidObstacle::Cylinder {
+            center: Vec2::new(10.0, 5.0),
+            radius: 0.8,
+        };
+        let push = resolve_obstacle_collision(Vec2::new(11.0, 5.0), 1.0, cyl)
+            .expect("kart overlapping cylinder should be pushed out");
+        assert!(push.x > 0.75 && push.y.abs() < 0.01);
+        assert!(resolve_obstacle_collision(Vec2::new(15.0, 5.0), 1.0, cyl).is_none());
+
+        let house = SolidObstacle::OrientedBox {
+            center: Vec2::new(0.0, 0.0),
+            half_extents: Vec2::new(4.0, 5.0),
+            yaw: 0.35,
+        };
+        let inside_push = resolve_obstacle_collision(Vec2::new(2.0, 0.0), 1.0, house)
+            .expect("kart penetrating rotated house should be pushed out");
+        assert!(inside_push.length() > 1.5);
     }
 
     #[test]

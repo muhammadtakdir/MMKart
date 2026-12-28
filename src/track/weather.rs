@@ -4,6 +4,7 @@ use rand::Rng;
 
 use crate::kart::{Kart, LocalPlayerKart};
 use crate::state::{RaceEntity, WeatherKind};
+use crate::track::mesh::SolidObstacle;
 use crate::track::osm_import::CustomTrackTheme;
 use crate::track::spline::TrackSpline;
 use crate::track::ActiveTrack;
@@ -284,7 +285,8 @@ pub fn spawn_weather_and_hazards(
             });
     }
 
-    // 2. Precipitation particles (Raindrops / Snowflakes)
+    // 2. Precipitation particles (Raindrops / Snowflakes) - lighter count on mobile
+    let precip_count = if cfg!(target_os = "android") { 55 } else { 110 };
     match weather {
         WeatherKind::Rain => {
             let rain_mesh = meshes.add(Cuboid::new(0.038, 1.15, 0.038));
@@ -294,7 +296,7 @@ pub fn spawn_weather_and_hazards(
                 unlit: true,
                 ..default()
             });
-            for i in 0..110 {
+            for i in 0..precip_count {
                 let offset = Vec3::new(
                     rng.gen_range(-34.0..34.0),
                     rng.gen_range(0.0..24.0),
@@ -321,7 +323,7 @@ pub fn spawn_weather_and_hazards(
                 unlit: true,
                 ..default()
             });
-            for i in 0..110 {
+            for i in 0..precip_count {
                 let offset = Vec3::new(
                     rng.gen_range(-34.0..34.0),
                     rng.gen_range(0.0..24.0),
@@ -425,6 +427,10 @@ pub fn spawn_weather_and_hazards(
                 .spawn((
                     RaceEntity,
                     StreetLamp,
+                    SolidObstacle::Cylinder {
+                        center: Vec2::new(base_pos.x, base_pos.z),
+                        radius: 0.35,
+                    },
                     Transform::from_translation(base_pos).with_rotation(Quat::from_rotation_y(yaw)),
                     Visibility::Visible,
                 ))
@@ -444,16 +450,18 @@ pub fn spawn_weather_and_hazards(
                         MeshMaterial3d(bulb_mat.clone()),
                         Transform::from_xyz(2.05, 5.62, 0.0),
                     ));
-                    p.spawn((
-                        PointLight {
-                            color: Color::srgb(1.0, 0.86, 0.56),
-                            intensity: 260_000.0,
-                            range: 29.0,
-                            shadows_enabled: false,
-                            ..default()
-                        },
-                        Transform::from_xyz(2.05, 5.2, 0.0),
-                    ));
+                    if !cfg!(target_os = "android") || idx % 2 == 0 {
+                        p.spawn((
+                            PointLight {
+                                color: Color::srgb(1.0, 0.86, 0.56),
+                                intensity: 260_000.0,
+                                range: 29.0,
+                                shadows_enabled: false,
+                                ..default()
+                            },
+                            Transform::from_xyz(2.05, 5.2, 0.0),
+                        ));
+                    }
                 });
         }
     }

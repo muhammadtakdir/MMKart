@@ -15,11 +15,173 @@ use crate::ui::{
 };
 
 #[derive(Resource, Default)]
-pub struct TouchWheelTexture(pub Handle<Image>);
+pub struct HudTouchIcons {
+    pub wheel: Handle<Image>,
+    pub gas: Handle<Image>,
+    pub brake: Handle<Image>,
+    pub drift: Handle<Image>,
+    pub item: Handle<Image>,
+    pub camera: Handle<Image>,
+    pub wheel_swap: Handle<Image>,
+    pub menu: Handle<Image>,
+}
 
-pub fn init_touch_wheel_texture(
+fn rgba_icon_to_bevy(size: u32, data: Vec<u8>) -> Image {
+    Image::new(
+        Extent3d {
+            width: size,
+            height: size,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        data,
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
+    )
+}
+
+fn put_px(buf: &mut [u8], size: u32, x: i32, y: i32, col: [u8; 4]) {
+    if x < 0 || y < 0 || x >= size as i32 || y >= size as i32 {
+        return;
+    }
+    let idx = ((y as u32 * size + x as u32) * 4) as usize;
+    buf[idx..idx + 4].copy_from_slice(&col);
+}
+
+fn fill_rect(buf: &mut [u8], size: u32, x0: i32, y0: i32, x1: i32, y1: i32, col: [u8; 4]) {
+    for y in y0..=y1 {
+        for x in x0..=x1 {
+            put_px(buf, size, x, y, col);
+        }
+    }
+}
+
+fn fill_circle(buf: &mut [u8], size: u32, cx: f32, cy: f32, r: f32, col: [u8; 4]) {
+    let r2 = r * r;
+    for y in 0..size as i32 {
+        for x in 0..size as i32 {
+            let dx = x as f32 + 0.5 - cx;
+            let dy = y as f32 + 0.5 - cy;
+            if dx * dx + dy * dy <= r2 {
+                put_px(buf, size, x, y, col);
+            }
+        }
+    }
+}
+
+fn draw_chevron_up(buf: &mut [u8], size: u32, tip_y: i32, half_w: i32, thick: i32, col: [u8; 4]) {
+    let cx = size as i32 / 2;
+    for row in 0..=half_w {
+        for t in 0..thick {
+            put_px(buf, size, cx - row, tip_y + row + t, col);
+            put_px(buf, size, cx - row + 1, tip_y + row + t, col);
+            put_px(buf, size, cx + row, tip_y + row + t, col);
+            put_px(buf, size, cx + row - 1, tip_y + row + t, col);
+        }
+    }
+}
+
+fn build_pedal_icon(is_gas: bool) -> Image {
+    let s = 96u32;
+    let mut buf = vec![0u8; (s * s * 4) as usize];
+    if is_gas {
+        // Tall metallic accelerator pedal + bright upward speed chevrons
+        fill_rect(&mut buf, s, 28, 16, 68, 82, [226, 232, 240, 245]);
+        fill_rect(&mut buf, s, 32, 20, 64, 78, [30, 56, 40, 245]);
+        for gy in [62, 70] {
+            fill_rect(&mut buf, s, 38, gy, 58, gy + 3, [140, 235, 165, 245]);
+        }
+        draw_chevron_up(&mut buf, s, 24, 12, 5, [110, 255, 145, 255]);
+        draw_chevron_up(&mut buf, s, 39, 12, 5, [225, 255, 230, 255]);
+    } else {
+        // Wide brake pedal pad + horizontal grip grooves + crisp STOP octagon/bar
+        fill_rect(&mut buf, s, 18, 28, 78, 76, [238, 224, 224, 245]);
+        fill_rect(&mut buf, s, 22, 32, 74, 72, [68, 24, 26, 245]);
+        for gy in [38, 48, 58] {
+            fill_rect(&mut buf, s, 28, gy, 68, gy + 4, [255, 130, 125, 245]);
+        }
+        // Bold brake warning bar above pedal
+        fill_rect(&mut buf, s, 28, 14, 68, 22, [255, 92, 86, 255]);
+    }
+    rgba_icon_to_bevy(s, buf)
+}
+
+fn build_drift_icon() -> Image {
+    let s = 96u32;
+    let mut buf = vec![0u8; (s * s * 4) as usize];
+    // Curved twin tire skid arcs + bright amber drift sparks
+    for i in 0..56 {
+        let t = i as f32 / 55.0;
+        let x1 = 22.0 + t * 44.0 + (t * 2.6).sin() * 10.0;
+        let y1 = 78.0 - t * 56.0;
+        fill_circle(&mut buf, s, x1, y1, 4.0, [215, 222, 235, 235]);
+        fill_circle(&mut buf, s, x1 + 14.0, y1 + 4.0, 4.0, [255, 186, 46, 245]);
+    }
+    fill_circle(&mut buf, s, 68.0, 22.0, 6.5, [255, 220, 90, 255]);
+    rgba_icon_to_bevy(s, buf)
+}
+
+fn build_item_icon() -> Image {
+    let s = 96u32;
+    let mut buf = vec![0u8; (s * s * 4) as usize];
+    // Red/blue/yellow wrapped gift box with bright pink ribbon
+    fill_rect(&mut buf, s, 20, 26, 76, 76, [238, 66, 62, 255]);
+    fill_rect(&mut buf, s, 48, 26, 76, 76, [52, 142, 244, 255]);
+    fill_rect(&mut buf, s, 20, 26, 76, 40, [250, 212, 54, 255]);
+    // Pink ribbon cross
+    fill_rect(&mut buf, s, 44, 22, 52, 78, [255, 96, 178, 255]);
+    fill_rect(&mut buf, s, 18, 46, 78, 54, [255, 96, 178, 255]);
+    // Bow top
+    fill_circle(&mut buf, s, 40.0, 20.0, 6.0, [255, 118, 192, 255]);
+    fill_circle(&mut buf, s, 56.0, 20.0, 6.0, [255, 118, 192, 255]);
+    rgba_icon_to_bevy(s, buf)
+}
+
+fn build_camera_icon() -> Image {
+    let s = 64u32;
+    let mut buf = vec![0u8; (s * s * 4) as usize];
+    fill_rect(&mut buf, s, 22, 14, 42, 20, [230, 235, 242, 255]);
+    fill_rect(&mut buf, s, 10, 20, 54, 50, [230, 235, 242, 255]);
+    fill_circle(&mut buf, s, 32.0, 35.0, 10.0, [34, 40, 52, 255]);
+    fill_circle(&mut buf, s, 32.0, 35.0, 6.0, [96, 195, 255, 255]);
+    rgba_icon_to_bevy(s, buf)
+}
+
+fn build_wheel_swap_icon() -> Image {
+    let s = 64u32;
+    let mut buf = vec![0u8; (s * s * 4) as usize];
+    for y in 0..s {
+        for x in 0..s {
+            let dx = x as f32 + 0.5 - 32.0;
+            let dy = y as f32 + 0.5 - 32.0;
+            let r = (dx * dx + dy * dy).sqrt();
+            if (16.0..=23.0).contains(&r) {
+                let col = if dy < -14.0 && dx.abs() < 4.0 {
+                    [235, 62, 58, 255]
+                } else {
+                    [230, 235, 242, 255]
+                };
+                put_px(&mut buf, s, x as i32, y as i32, col);
+            }
+        }
+    }
+    fill_circle(&mut buf, s, 32.0, 32.0, 6.0, [235, 62, 58, 255]);
+    fill_rect(&mut buf, s, 16, 30, 48, 34, [230, 235, 242, 255]);
+    rgba_icon_to_bevy(s, buf)
+}
+
+fn build_menu_icon() -> Image {
+    let s = 64u32;
+    let mut buf = vec![0u8; (s * s * 4) as usize];
+    for y in [17, 30, 43] {
+        fill_rect(&mut buf, s, 12, y, 52, y + 5, [236, 240, 246, 255]);
+    }
+    rgba_icon_to_bevy(s, buf)
+}
+
+pub fn init_hud_touch_icons(
     mut images: ResMut<Assets<Image>>,
-    mut store: ResMut<TouchWheelTexture>,
+    mut store: ResMut<HudTouchIcons>,
 ) {
     let size = 160u32;
     let cx = size as f32 * 0.5;
@@ -40,7 +202,6 @@ pub fn init_touch_wheel_texture(
             let in_bot_spoke = dx.abs() <= 7.5 && (16.0..=54.0).contains(&dy);
 
             if in_rim {
-                // Red racing top-center stripe
                 if dy < -48.0 && dx.abs() <= 9.0 {
                     data[idx] = 235;
                     data[idx + 1] = 52;
@@ -78,17 +239,14 @@ pub fn init_touch_wheel_texture(
         }
     }
 
-    store.0 = images.add(Image::new(
-        Extent3d {
-            width: size,
-            height: size,
-            depth_or_array_layers: 1,
-        },
-        TextureDimension::D2,
-        data,
-        TextureFormat::Rgba8UnormSrgb,
-        RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
-    ));
+    store.wheel = images.add(rgba_icon_to_bevy(size, data));
+    store.gas = images.add(build_pedal_icon(true));
+    store.brake = images.add(build_pedal_icon(false));
+    store.drift = images.add(build_drift_icon());
+    store.item = images.add(build_item_icon());
+    store.camera = images.add(build_camera_icon());
+    store.wheel_swap = images.add(build_wheel_swap_icon());
+    store.menu = images.add(build_menu_icon());
 }
 
 #[derive(Component)]
@@ -157,16 +315,16 @@ pub fn setup_hud(
     mut commands: Commands,
     settings: Res<RaceSettings>,
     weather: Res<ActiveWeather>,
-    wheel_tex: Res<TouchWheelTexture>,
+    icons: Res<HudTouchIcons>,
 ) {
-    spawn_hud_ui(&mut commands, &settings, &weather, &wheel_tex);
+    spawn_hud_ui(&mut commands, &settings, &weather, &icons);
 }
 
 fn spawn_hud_ui(
     commands: &mut Commands,
     settings: &RaceSettings,
     weather: &ActiveWeather,
-    wheel_tex: &TouchWheelTexture,
+    icons: &HudTouchIcons,
 ) {
     let lang = settings.language;
 
@@ -355,28 +513,28 @@ fn spawn_hud_ui(
                             ..default()
                         })
                         .with_children(|btns| {
-                            spawn_compact_button(
+                            spawn_hud_icon_button(
                                 btns,
-                                tr(lang, "View [V]", "Kamera [V]"),
-                                ButtonTone::Secondary,
+                                &icons.camera,
+                                tr(lang, "View", "Kamera"),
                                 HudBtn::ToggleCamera,
                             );
                             if settings.touch_controls {
-                                spawn_compact_button(
+                                spawn_hud_icon_button(
                                     btns,
+                                    &icons.wheel_swap,
                                     if settings.touch_steer_right {
-                                        tr(lang, "Wheel: R", "Setir: Kanan")
+                                        tr(lang, "R", "Ka")
                                     } else {
-                                        tr(lang, "Wheel: L", "Setir: Kiri")
+                                        tr(lang, "L", "Ki")
                                     },
-                                    ButtonTone::Secondary,
                                     HudBtn::ToggleTouchSide,
                                 );
                             }
-                            spawn_compact_button(
+                            spawn_hud_icon_button(
                                 btns,
+                                &icons.menu,
                                 "Menu",
-                                ButtonTone::Secondary,
                                 HudBtn::ExitToMenu,
                             );
                         });
@@ -393,13 +551,13 @@ fn spawn_hud_ui(
             .with_children(|bottom| {
                 if settings.touch_controls {
                     if settings.touch_steer_right {
-                        spawn_pedals_cluster(bottom, lang);
+                        spawn_pedals_cluster(bottom, lang, icons);
                         spawn_speed_card(bottom);
-                        spawn_steering_wheel_widget(bottom, &wheel_tex.0);
+                        spawn_steering_wheel_widget(bottom, &icons.wheel);
                     } else {
-                        spawn_steering_wheel_widget(bottom, &wheel_tex.0);
+                        spawn_steering_wheel_widget(bottom, &icons.wheel);
                         spawn_speed_card(bottom);
-                        spawn_pedals_cluster(bottom, lang);
+                        spawn_pedals_cluster(bottom, lang, icons);
                     }
                 } else {
                     bottom
@@ -554,7 +712,11 @@ fn spawn_steering_wheel_widget(parent: &mut ChildSpawnerCommands, wheel_tex: &Ha
         });
 }
 
-fn spawn_pedals_cluster(parent: &mut ChildSpawnerCommands, lang: crate::state::Language) {
+fn spawn_pedals_cluster(
+    parent: &mut ChildSpawnerCommands,
+    lang: crate::state::Language,
+    icons: &HudTouchIcons,
+) {
     parent
         .spawn(Node {
             flex_direction: FlexDirection::Column,
@@ -569,8 +731,8 @@ fn spawn_pedals_cluster(parent: &mut ChildSpawnerCommands, lang: crate::state::L
                 ..default()
             })
             .with_children(|row| {
-                spawn_touch_pad(row, "ITEM", TouchControlBtn::Item, 74.0, 44.0, BG_CONTROL);
-                spawn_touch_pad(row, "DRIFT", TouchControlBtn::Drift, 74.0, 44.0, BG_CONTROL);
+                spawn_touch_pad(row, "ITEM", Some(&icons.item), 24.0, TouchControlBtn::Item, 74.0, 48.0, BG_CONTROL);
+                spawn_touch_pad(row, "DRIFT", Some(&icons.drift), 24.0, TouchControlBtn::Drift, 74.0, 48.0, BG_CONTROL);
             });
 
             col.spawn(Node {
@@ -582,26 +744,77 @@ fn spawn_pedals_cluster(parent: &mut ChildSpawnerCommands, lang: crate::state::L
                 spawn_touch_pad(
                     pedals,
                     tr(lang, "BRAKE", "REM"),
+                    Some(&icons.brake),
+                    42.0,
                     TouchControlBtn::Brake,
-                    72.0,
-                    82.0,
+                    76.0,
+                    86.0,
                     Color::srgba(0.78, 0.20, 0.18, 0.92),
                 );
                 spawn_touch_pad(
                     pedals,
                     "GAS",
+                    Some(&icons.gas),
+                    46.0,
                     TouchControlBtn::Gas,
-                    72.0,
-                    92.0,
+                    76.0,
+                    96.0,
                     Color::srgba(0.14, 0.62, 0.30, 0.94),
                 );
             });
         });
 }
 
+fn spawn_hud_icon_button(
+    parent: &mut ChildSpawnerCommands,
+    icon: &Handle<Image>,
+    label: &str,
+    btn: HudBtn,
+) {
+    parent
+        .spawn((
+            Button,
+            ButtonTone::Secondary,
+            btn,
+            Node {
+                min_height: Val::Px(36.0),
+                padding: UiRect::axes(Val::Px(10.0), Val::Px(6.0)),
+                flex_direction: FlexDirection::Row,
+                column_gap: Val::Px(5.0),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                border: UiRect::all(Val::Px(1.0)),
+                ..default()
+            },
+            BackgroundColor(BG_CONTROL),
+            BorderColor(BORDER_HAIRLINE),
+            BorderRadius::all(Val::Px(8.0)),
+        ))
+        .with_children(|b| {
+            b.spawn((
+                ImageNode::new(icon.clone()),
+                Node {
+                    width: Val::Px(18.0),
+                    height: Val::Px(18.0),
+                    ..default()
+                },
+            ));
+            b.spawn((
+                Text::new(label),
+                TextFont {
+                    font_size: 13.0,
+                    ..default()
+                },
+                TextColor(TEXT_PRIMARY),
+            ));
+        });
+}
+
 fn spawn_touch_pad(
     parent: &mut ChildSpawnerCommands,
     label: &str,
+    icon: Option<&Handle<Image>>,
+    icon_size: f32,
     btn: TouchControlBtn,
     width: f32,
     height: f32,
@@ -624,7 +837,9 @@ fn spawn_touch_pad(
             Node {
                 min_width: Val::Px(width),
                 min_height: Val::Px(height),
-                padding: UiRect::axes(Val::Px(8.0), Val::Px(6.0)),
+                padding: UiRect::axes(Val::Px(6.0), Val::Px(6.0)),
+                flex_direction: FlexDirection::Column,
+                row_gap: Val::Px(3.0),
                 justify_content: JustifyContent::Center,
                 align_items: AlignItems::Center,
                 border: UiRect::all(Val::Px(1.0)),
@@ -635,10 +850,20 @@ fn spawn_touch_pad(
             BorderRadius::all(Val::Px(10.0)),
         ))
         .with_children(|b| {
+            if let Some(img) = icon {
+                b.spawn((
+                    ImageNode::new(img.clone()),
+                    Node {
+                        width: Val::Px(icon_size),
+                        height: Val::Px(icon_size),
+                        ..default()
+                    },
+                ));
+            }
             b.spawn((
                 Text::new(label),
                 TextFont {
-                    font_size: 13.0,
+                    font_size: 11.5,
                     ..default()
                 },
                 TextColor(TEXT_PRIMARY),
@@ -778,7 +1003,7 @@ pub fn handle_hud_buttons(
     custom: Res<CustomHumanConfig>,
     controls: Res<ControlSettings>,
     weather: Res<ActiveWeather>,
-    wheel_tex: Res<TouchWheelTexture>,
+    icons: Res<HudTouchIcons>,
     mut lan: ResMut<LanSession>,
     mut next_state: ResMut<NextState<AppState>>,
 ) {
@@ -814,7 +1039,7 @@ pub fn handle_hud_buttons(
         for e in &hud_roots {
             commands.entity(e).despawn();
         }
-        spawn_hud_ui(&mut commands, &settings, &weather, &wheel_tex);
+        spawn_hud_ui(&mut commands, &settings, &weather, &icons);
     }
 }
 

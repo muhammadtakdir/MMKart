@@ -15,9 +15,9 @@ use crate::state::{AppState, BannerReturnState, MenuEntity, RaceSettings};
 use crate::track::banners::{BannerConfig, SponsorBannerStore};
 use crate::track::osm_import::CustomTrackStore;
 use crate::ui::{
-    spawn_compact_button, spawn_scrollable_panel, spawn_section_title, spawn_styled_button,
-    ButtonTone, BG_CARD, BG_CONTROL, BORDER_HAIRLINE, SEMANTIC_GREEN, TEXT_MUTED, TEXT_PRIMARY,
-    TEXT_SECONDARY,
+    is_mobile_ui, spawn_compact_button, spawn_scrollable_panel, spawn_section_title,
+    spawn_styled_button, ButtonTone, BG_CARD, BG_CONTROL, BORDER_HAIRLINE, SEMANTIC_GREEN,
+    TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
 };
 
 #[derive(Component)]
@@ -80,7 +80,7 @@ pub fn setup_lobby(
             },
         ))
         .with_children(|root| {
-            spawn_scrollable_panel(root, Val::Px(510.0), Val::Percent(70.0), 14.0, 6.0, |panel| {
+            spawn_scrollable_panel(root, Val::Px(510.0), Val::Percent(70.0), 14.0, 6.0, is_mobile_ui(&settings), |panel| {
                 panel
                     .spawn(Node {
                         justify_content: JustifyContent::SpaceBetween,

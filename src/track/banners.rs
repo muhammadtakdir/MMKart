@@ -14,6 +14,7 @@ use image::{DynamicImage, Rgba, RgbaImage};
 use serde::{Deserialize, Serialize};
 
 use crate::state::{AppState, RaceEntity};
+use crate::track::mesh::SolidObstacle;
 use crate::track::spline::TrackSpline;
 
 pub const BANNER_W: u32 = 512;
@@ -632,6 +633,23 @@ pub fn spawn_track_billboards(
             perceptual_roughness: 0.65,
             ..default()
         });
+
+        let pos_l = base_pos - right_axis * 2.2;
+        let pos_r = base_pos + right_axis * 2.2;
+        commands.spawn((
+            RaceEntity,
+            SolidObstacle::Cylinder {
+                center: Vec2::new(pos_l.x, pos_l.z),
+                radius: 0.34,
+            },
+        ));
+        commands.spawn((
+            RaceEntity,
+            SolidObstacle::Cylinder {
+                center: Vec2::new(pos_r.x, pos_r.z),
+                radius: 0.34,
+            },
+        ));
 
         commands
             .spawn((

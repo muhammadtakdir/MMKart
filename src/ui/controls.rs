@@ -8,8 +8,9 @@ use crate::controls::{BindKey, BindPadButton, ControlAction, ControlSettings, Ga
 use crate::i18n::{control_action_label, gamepad_preset_label, tr};
 use crate::state::{AppState, ControlsReturnState, Language, MenuEntity, RaceSettings};
 use crate::ui::{
-    spawn_compact_button, spawn_scrollable_panel, spawn_section_title, ButtonTone, ACCENT_RED,
-    BG_CARD, BG_CONTROL, BORDER_HAIRLINE, SEMANTIC_GREEN, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
+    is_mobile_ui, spawn_compact_button, spawn_scrollable_panel, spawn_section_title, ButtonTone,
+    ACCENT_RED, BG_CARD, BG_CONTROL, BORDER_HAIRLINE, SEMANTIC_GREEN, TEXT_MUTED, TEXT_PRIMARY,
+    TEXT_SECONDARY,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,7 +72,7 @@ pub fn setup_controls_settings(
             },
         ))
         .with_children(|root| {
-            spawn_scrollable_panel(root, Val::Px(560.0), Val::Percent(95.0), 14.0, 5.0, |panel| {
+            spawn_scrollable_panel(root, Val::Px(560.0), Val::Percent(95.0), 14.0, 5.0, is_mobile_ui(&settings), |panel| {
                 panel
                     .spawn(Node {
                         justify_content: JustifyContent::SpaceBetween,
