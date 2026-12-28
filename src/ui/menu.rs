@@ -499,6 +499,13 @@ pub fn handle_main_menu_actions(
                 rebuild_menu = true;
             }
             MainMenuBtn::Quit => {
+                save_profile(&settings, &custom, &controls);
+                #[cfg(target_os = "android")]
+                {
+                    let _ = &mut exit;
+                    std::process::exit(0);
+                }
+                #[cfg(not(target_os = "android"))]
                 exit.write(AppExit::Success);
             }
         }

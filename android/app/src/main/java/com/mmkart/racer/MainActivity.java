@@ -23,6 +23,15 @@ public class MainActivity extends GameActivity {
         }
     }
 
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        if (isFinishing()) {
+            // Ensure Rust/winit native globals tear down cleanly so re-tapping the app icon starts fresh
+            System.exit(0);
+        }
+    }
+
     private void hideSystemUi() {
         View decorView = getWindow().getDecorView();
         decorView.setSystemUiVisibility(

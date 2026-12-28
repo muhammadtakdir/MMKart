@@ -27,6 +27,8 @@ pub struct SavedProfile {
     pub audio_enabled: bool,
     #[serde(default)]
     pub touch_steer_right: bool,
+    #[serde(default = "default_true")]
+    pub show_minimap: bool,
 }
 
 impl Default for SavedProfile {
@@ -42,6 +44,7 @@ impl Default for SavedProfile {
             language: Language::default(),
             audio_enabled: true,
             touch_steer_right: false,
+            show_minimap: true,
         }
     }
 }
@@ -74,6 +77,7 @@ pub fn save_profile(
         language: settings.language,
         audio_enabled: settings.audio_enabled,
         touch_steer_right: settings.touch_steer_right,
+        show_minimap: settings.show_minimap,
     };
     if let Ok(json) = serde_json::to_string_pretty(&profile) {
         let _ = std::fs::write(profile_path(), json);

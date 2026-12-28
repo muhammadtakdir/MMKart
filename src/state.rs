@@ -244,6 +244,7 @@ pub struct RaceSettings {
     pub difficulty: DifficultyLevel,
     pub language: Language,
     pub audio_enabled: bool,
+    pub show_minimap: bool,
     pub name_editing: bool,
     pub is_lan_race: bool,
 }
@@ -262,6 +263,7 @@ impl Default for RaceSettings {
             difficulty: DifficultyLevel::default(),
             language: Language::default(),
             audio_enabled: true,
+            show_minimap: true,
             name_editing: false,
             is_lan_race: false,
         }

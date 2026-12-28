@@ -9,6 +9,7 @@ use crate::i18n::{camera_label, item_label, tr, weather_label};
 use crate::kart::{Kart, LocalPlayerKart, RaceClock, TouchInputState};
 use crate::network::LanSession;
 use crate::state::{ActiveWeather, AppState, MenuEntity, RaceEntity, RaceResults, RaceSettings};
+use crate::track::preview::TrackPreviewStore;
 use crate::ui::{
     spawn_compact_button, ButtonTone, ACCENT_RED, BG_CARD, BG_CONTROL, BG_PANEL, BORDER_HAIRLINE,
     SEMANTIC_AMBER, SEMANTIC_GREEN, TEXT_MUTED, TEXT_PRIMARY, TEXT_SECONDARY,
@@ -23,6 +24,7 @@ pub struct HudTouchIcons {
     pub item: Handle<Image>,
     pub camera: Handle<Image>,
     pub wheel_swap: Handle<Image>,
+    pub map: Handle<Image>,
     pub menu: Handle<Image>,
 }
 
@@ -179,6 +181,17 @@ fn build_menu_icon() -> Image {
     rgba_icon_to_bevy(s, buf)
 }
 
+fn build_map_icon() -> Image {
+    let s = 64u32;
+    let mut buf = vec![0u8; (s * s * 4) as usize];
+    // Rounded mini track loop outline + two colored racer dots
+    fill_rect(&mut buf, s, 14, 16, 50, 48, [180, 200, 224, 255]);
+    fill_rect(&mut buf, s, 20, 22, 44, 42, [28, 34, 44, 255]);
+    fill_circle(&mut buf, s, 20.0, 44.0, 6.0, [52, 232, 92, 255]);
+    fill_circle(&mut buf, s, 44.0, 20.0, 5.5, [242, 72, 68, 255]);
+    rgba_icon_to_bevy(s, buf)
+}
+
 pub fn init_hud_touch_icons(
     mut images: ResMut<Assets<Image>>,
     mut store: ResMut<HudTouchIcons>,
@@ -246,6 +259,7 @@ pub fn init_hud_touch_icons(
     store.item = images.add(build_item_icon());
     store.camera = images.add(build_camera_icon());
     store.wheel_swap = images.add(build_wheel_swap_icon());
+    store.map = images.add(build_map_icon());
     store.menu = images.add(build_menu_icon());
 }
 
@@ -279,6 +293,17 @@ pub struct HudItemText;
 #[derive(Component)]
 pub struct HudDriftFill;
 
+#[derive(Component, Clone, Copy)]
+pub struct HudMinimapRoot {
+    pub width: f32,
+    pub height: f32,
+}
+
+#[derive(Component, Clone, Copy)]
+pub struct MinimapDot {
+    pub slot: usize,
+}
+
 #[derive(Component)]
 pub struct TouchSteeringWheelVisual;
 
@@ -292,6 +317,7 @@ pub struct TouchPadStyle {
 pub enum HudBtn {
     ToggleCamera,
     ToggleTouchSide,
+    ToggleMinimap,
     ExitToMenu,
 }
 
@@ -316,8 +342,9 @@ pub fn setup_hud(
     settings: Res<RaceSettings>,
     weather: Res<ActiveWeather>,
     icons: Res<HudTouchIcons>,
+    previews: Res<TrackPreviewStore>,
 ) {
-    spawn_hud_ui(&mut commands, &settings, &weather, &icons);
+    spawn_hud_ui(&mut commands, &settings, &weather, &icons, &previews);
 }
 
 fn spawn_hud_ui(
@@ -325,6 +352,7 @@ fn spawn_hud_ui(
     settings: &RaceSettings,
     weather: &ActiveWeather,
     icons: &HudTouchIcons,
+    previews: &TrackPreviewStore,
 ) {
     let lang = settings.language;
 
@@ -350,47 +378,124 @@ fn spawn_hud_ui(
                 ..default()
             })
             .with_children(|top| {
-                // Top-left: Position, Lap, Timer
-                top.spawn((
-                    Node {
-                        padding: UiRect::all(Val::Px(12.0)),
-                        flex_direction: FlexDirection::Column,
-                        row_gap: Val::Px(4.0),
-                        border: UiRect::all(Val::Px(1.0)),
-                        ..default()
-                    },
-                    BackgroundColor(BG_PANEL),
-                    BorderColor(BORDER_HAIRLINE),
-                    BorderRadius::all(Val::Px(10.0)),
-                ))
-                .with_children(|card| {
-                    card.spawn((
-                        HudPosText,
-                        Text::new("POS 1 / 6"),
-                        TextFont {
-                            font_size: 22.0,
-                            ..default()
-                        },
-                        TextColor(TEXT_PRIMARY),
-                    ));
-                    card.spawn((
-                        HudLapText,
-                        Text::new(format!("{} 1 / {}", tr(lang, "Lap", "Putaran"), settings.total_laps)),
-                        TextFont {
-                            font_size: 14.5,
-                            ..default()
-                        },
-                        TextColor(TEXT_SECONDARY),
-                    ));
-                    card.spawn((
-                        HudTimeText,
-                        Text::new("00:00.00"),
-                        TextFont {
-                            font_size: 13.5,
-                            ..default()
-                        },
-                        TextColor(TEXT_MUTED),
-                    ));
+                // Top-left column: Position/Lap/Time card + Toggleable Live Track Minimap
+                top.spawn(Node {
+                    flex_direction: FlexDirection::Column,
+                    align_items: AlignItems::FlexStart,
+                    row_gap: Val::Px(8.0),
+                    ..default()
+                })
+                .with_children(|left_col| {
+                    left_col
+                        .spawn((
+                            Node {
+                                padding: UiRect::all(Val::Px(12.0)),
+                                flex_direction: FlexDirection::Column,
+                                row_gap: Val::Px(4.0),
+                                border: UiRect::all(Val::Px(1.0)),
+                                ..default()
+                            },
+                            BackgroundColor(BG_PANEL),
+                            BorderColor(BORDER_HAIRLINE),
+                            BorderRadius::all(Val::Px(10.0)),
+                        ))
+                        .with_children(|card| {
+                            card.spawn((
+                                HudPosText,
+                                Text::new("POS 1 / 6"),
+                                TextFont {
+                                    font_size: 22.0,
+                                    ..default()
+                                },
+                                TextColor(TEXT_PRIMARY),
+                            ));
+                            card.spawn((
+                                HudLapText,
+                                Text::new(format!(
+                                    "{} 1 / {}",
+                                    tr(lang, "Lap", "Putaran"),
+                                    settings.total_laps
+                                )),
+                                TextFont {
+                                    font_size: 14.5,
+                                    ..default()
+                                },
+                                TextColor(TEXT_SECONDARY),
+                            ));
+                            card.spawn((
+                                HudTimeText,
+                                Text::new("00:00.00"),
+                                TextFont {
+                                    font_size: 13.5,
+                                    ..default()
+                                },
+                                TextColor(TEXT_MUTED),
+                            ));
+                        });
+
+                    if let Some(entry) = previews.entries.get(&settings.selected_track) {
+                        let (map_w, map_h) = if settings.touch_controls {
+                            (154.0_f32, 94.0_f32)
+                        } else {
+                            (198.0_f32, 120.0_f32)
+                        };
+                        let vis = if settings.show_minimap {
+                            Visibility::Visible
+                        } else {
+                            Visibility::Hidden
+                        };
+                        left_col
+                            .spawn((
+                                HudMinimapRoot {
+                                    width: map_w,
+                                    height: map_h,
+                                },
+                                vis,
+                                Node {
+                                    width: Val::Px(map_w + 8.0),
+                                    height: Val::Px(map_h + 8.0),
+                                    padding: UiRect::all(Val::Px(4.0)),
+                                    border: UiRect::all(Val::Px(1.0)),
+                                    ..default()
+                                },
+                                BackgroundColor(BG_PANEL),
+                                BorderColor(BORDER_HAIRLINE),
+                                BorderRadius::all(Val::Px(10.0)),
+                            ))
+                            .with_children(|wrap| {
+                                wrap.spawn((
+                                    ImageNode::new(entry.texture.clone()),
+                                    Node {
+                                        width: Val::Px(map_w),
+                                        height: Val::Px(map_h),
+                                        position_type: PositionType::Relative,
+                                        ..default()
+                                    },
+                                    BorderRadius::all(Val::Px(6.0)),
+                                ))
+                                .with_children(|map| {
+                                    for slot in 0..8usize {
+                                        map.spawn((
+                                            MinimapDot { slot },
+                                            Node {
+                                                position_type: PositionType::Absolute,
+                                                left: Val::Px(0.0),
+                                                top: Val::Px(0.0),
+                                                width: Val::Px(8.0),
+                                                height: Val::Px(8.0),
+                                                border: UiRect::all(Val::Px(1.0)),
+                                                ..default()
+                                            },
+                                            BackgroundColor(Color::WHITE),
+                                            BorderColor(Color::srgb(0.08, 0.09, 0.12)),
+                                            BorderRadius::all(Val::Percent(50.0)),
+                                            Visibility::Hidden,
+                                            ZIndex(2),
+                                        ));
+                                    }
+                                });
+                            });
+                    }
                 });
 
                 // Top-center: Camera + Weather badges & Countdown
@@ -531,6 +636,12 @@ fn spawn_hud_ui(
                                     HudBtn::ToggleTouchSide,
                                 );
                             }
+                            spawn_hud_icon_button(
+                                btns,
+                                &icons.map,
+                                tr(lang, "Map", "Peta"),
+                                HudBtn::ToggleMinimap,
+                            );
                             spawn_hud_icon_button(
                                 btns,
                                 &icons.menu,
@@ -1004,6 +1115,7 @@ pub fn handle_hud_buttons(
     controls: Res<ControlSettings>,
     weather: Res<ActiveWeather>,
     icons: Res<HudTouchIcons>,
+    previews: Res<TrackPreviewStore>,
     mut lan: ResMut<LanSession>,
     mut next_state: ResMut<NextState<AppState>>,
 ) {
@@ -1011,6 +1123,11 @@ pub fn handle_hud_buttons(
         lan.leave_room();
         next_state.set(AppState::MainMenu);
         return;
+    }
+
+    if keys.just_pressed(KeyCode::KeyM) {
+        settings.show_minimap = !settings.show_minimap;
+        save_profile(&settings, &custom, &controls);
     }
 
     let mut rebuild_hud = false;
@@ -1028,6 +1145,10 @@ pub fn handle_hud_buttons(
                 save_profile(&settings, &custom, &controls);
                 rebuild_hud = true;
             }
+            HudBtn::ToggleMinimap => {
+                settings.show_minimap = !settings.show_minimap;
+                save_profile(&settings, &custom, &controls);
+            }
             HudBtn::ExitToMenu => {
                 lan.leave_room();
                 next_state.set(AppState::MainMenu);
@@ -1039,7 +1160,81 @@ pub fn handle_hud_buttons(
         for e in &hud_roots {
             commands.entity(e).despawn();
         }
-        spawn_hud_ui(&mut commands, &settings, &weather, &icons);
+        spawn_hud_ui(&mut commands, &settings, &weather, &icons, &previews);
+    }
+}
+
+pub fn update_race_minimap(
+    settings: Res<RaceSettings>,
+    previews: Res<TrackPreviewStore>,
+    karts: Query<(&Kart, &Transform)>,
+    mut minimap_q: Query<(&HudMinimapRoot, &mut Visibility)>,
+    mut dots_q: Query<
+        (
+            &MinimapDot,
+            &mut Node,
+            &mut BackgroundColor,
+            &mut BorderColor,
+            &mut Visibility,
+            &mut ZIndex,
+        ),
+        (Without<HudMinimapRoot>, Without<HudDriftFill>),
+    >,
+) {
+    let Ok((minimap, mut map_vis)) = minimap_q.single_mut() else {
+        return;
+    };
+
+    if !settings.show_minimap {
+        *map_vis = Visibility::Hidden;
+        for (_, _, _, _, mut dot_vis, _) in &mut dots_q {
+            *dot_vis = Visibility::Hidden;
+        }
+        return;
+    }
+
+    *map_vis = Visibility::Visible;
+    let Some(entry) = previews.entries.get(&settings.selected_track) else {
+        return;
+    };
+
+    let mut sorted: Vec<(u32, bool, Vec3)> =
+        karts.iter().map(|(k, tf)| (k.kart_id, k.is_local, tf.translation)).collect();
+    sorted.sort_by_key(|(id, is_local, _)| (!*is_local, *id));
+
+    let opponent_colors = [
+        Color::srgb(0.95, 0.25, 0.24),
+        Color::srgb(0.98, 0.78, 0.16),
+        Color::srgb(0.18, 0.85, 0.98),
+        Color::srgb(0.96, 0.48, 0.14),
+        Color::srgb(0.92, 0.36, 0.88),
+        Color::srgb(0.56, 0.68, 0.98),
+        Color::srgb(0.96, 0.96, 0.96),
+    ];
+
+    for (dot, mut node, mut bg, mut border, mut vis, mut z) in &mut dots_q {
+        if let Some((_, is_local, pos)) = sorted.get(dot.slot) {
+            let p = entry
+                .projection
+                .world_to_widget_px(*pos, minimap.width, minimap.height);
+            let sz = if *is_local { 10.0 } else { 7.5 };
+            node.width = Val::Px(sz);
+            node.height = Val::Px(sz);
+            node.left = Val::Px(p.x - sz * 0.5);
+            node.top = Val::Px(p.y - sz * 0.5);
+            if *is_local {
+                bg.0 = Color::srgb(0.20, 0.94, 0.42);
+                border.0 = Color::WHITE;
+                z.0 = 5;
+            } else {
+                bg.0 = opponent_colors[dot.slot % opponent_colors.len()];
+                border.0 = Color::srgb(0.08, 0.09, 0.12);
+                z.0 = 2;
+            }
+            *vis = Visibility::Visible;
+        } else {
+            *vis = Visibility::Hidden;
+        }
     }
 }
 

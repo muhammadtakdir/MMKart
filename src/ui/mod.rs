@@ -28,7 +28,8 @@ use crate::ui::customizer::{
 };
 use crate::ui::hud::{
     cleanup_hud, handle_finish_actions, handle_hud_buttons, init_hud_touch_icons,
-    setup_finish_overlay, setup_hud, update_hud, update_touch_controls, HudTouchIcons,
+    setup_finish_overlay, setup_hud, update_hud, update_race_minimap, update_touch_controls,
+    HudTouchIcons,
 };
 use crate::ui::loading::{
     cleanup_loading_screen, setup_loading_screen, update_loading_screen_ui,
@@ -178,7 +179,12 @@ impl Plugin for UiPlugin {
             )
             .add_systems(
                 Update,
-                (update_hud, handle_hud_buttons, update_touch_controls)
+                (
+                    update_hud,
+                    update_race_minimap,
+                    handle_hud_buttons,
+                    update_touch_controls,
+                )
                     .run_if(in_state(AppState::Racing)),
             )
             .add_systems(
@@ -235,7 +241,7 @@ pub fn spawn_scrollable_panel(
                         border: UiRect::all(Val::Px(1.0)),
                         ..default()
                     },
-                    BackgroundColor(BG_PANEL),
+                    BackgroundColor(Color::srgb(0.08, 0.09, 0.11)),
                     BorderColor(BORDER_HAIRLINE),
                     BorderRadius::all(Val::Px(12.0)),
                 ))
@@ -534,6 +540,7 @@ mod tests {
             refresh_lobby_dynamic_lists,
             update_loading_screen_ui,
             update_hud,
+            update_race_minimap,
             update_touch_controls,
             update_character_select_labels,
         ));

@@ -12,11 +12,61 @@ use crate::track::spline::TrackSpline;
 pub const PREVIEW_W: u32 = 264;
 pub const PREVIEW_H: u32 = 160;
 
+#[derive(Debug, Clone, Copy)]
+pub struct MinimapProjection {
+    pub min_x: f32,
+    pub min_z: f32,
+    pub scale: f32,
+    pub off_x: f32,
+    pub off_y: f32,
+}
+
+impl MinimapProjection {
+    pub fn from_spline(spline: &TrackSpline) -> Self {
+        let mut min_x = f32::MAX;
+        let mut max_x = f32::MIN;
+        let mut min_z = f32::MAX;
+        let mut max_z = f32::MIN;
+        for s in &spline.samples {
+            min_x = min_x.min(s.pos.x);
+            max_x = max_x.max(s.pos.x);
+            min_z = min_z.min(s.pos.z);
+            max_z = max_z.max(s.pos.z);
+        }
+        let pad = 18.0f32;
+        let span_x = (max_x - min_x).max(1.0);
+        let span_z = (max_z - min_z).max(1.0);
+        let scale = ((PREVIEW_W as f32 - pad * 2.0) / span_x)
+            .min((PREVIEW_H as f32 - pad * 2.0) / span_z);
+        let draw_w = span_x * scale;
+        let draw_h = span_z * scale;
+        Self {
+            min_x,
+            min_z,
+            scale,
+            off_x: (PREVIEW_W as f32 - draw_w) * 0.5,
+            off_y: (PREVIEW_H as f32 - draw_h) * 0.5,
+        }
+    }
+
+    pub fn world_to_widget_px(self, world_pos: Vec3, widget_w: f32, widget_h: f32) -> Vec2 {
+        let px = self.off_x + (world_pos.x - self.min_x) * self.scale;
+        let py = self.off_y + (world_pos.z - self.min_z) * self.scale;
+        let wx = (px / PREVIEW_W as f32) * widget_w;
+        let wy = (py / PREVIEW_H as f32) * widget_h;
+        Vec2::new(
+            wx.clamp(4.0, (widget_w - 4.0).max(4.0)),
+            wy.clamp(4.0, (widget_h - 4.0).max(4.0)),
+        )
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct TrackPreviewEntry {
     pub texture: Handle<Image>,
     pub length_m: f32,
     pub max_elevation_m: f32,
+    pub projection: MinimapProjection,
 }
 
 #[derive(Resource, Default)]
@@ -37,6 +87,7 @@ impl TrackPreviewStore {
             .iter()
             .map(|s| s.pos.y)
             .fold(f32::MIN, f32::max);
+        let projection = MinimapProjection::from_spline(spline);
         let rgba = render_track_preview_rgba(spline, theme);
         let texture = images.add(Image::new(
             Extent3d {
@@ -55,6 +106,7 @@ impl TrackPreviewStore {
                 texture,
                 length_m: spline.total_length,
                 max_elevation_m: max_elev.max(0.0),
+                projection,
             },
         );
     }
@@ -229,6 +281,17 @@ mod tests {
                 "track preview for {:?} should contain track graphics",
                 id
             );
+        }
+    }
+
+    #[test]
+    fn minimap_projection_maps_spline_points_within_bounds() {
+        let spline = TrackSpline::for_track(TrackId::MeadowCircuit);
+        let proj = MinimapProjection::from_spline(&spline);
+        for s in &spline.samples {
+            let pt = proj.world_to_widget_px(s.pos, 198.0, 120.0);
+            assert!(pt.x >= 4.0 && pt.x <= 194.0);
+            assert!(pt.y >= 4.0 && pt.y <= 116.0);
         }
     }
 }

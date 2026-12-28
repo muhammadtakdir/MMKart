@@ -47,6 +47,7 @@ pub fn run_app() {
         difficulty: profile.difficulty,
         language: profile.language,
         audio_enabled: profile.audio_enabled,
+        show_minimap: profile.show_minimap,
         ..default()
     };
 
