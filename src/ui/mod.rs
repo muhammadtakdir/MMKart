@@ -215,18 +215,24 @@ pub fn spawn_scrollable_panel(
     padding: f32,
     row_gap: f32,
     full_screen: bool,
+    show_scroll_rail: bool,
     build_contents: impl FnOnce(&mut ChildSpawnerCommands),
 ) {
-    if full_screen {
+    if show_scroll_rail {
+        let mut row_node = Node {
+            width: if full_screen { Val::Percent(100.0) } else { width },
+            max_width: if full_screen { Val::Percent(100.0) } else { max_width },
+            height: Val::Percent(100.0),
+            flex_direction: FlexDirection::Row,
+            column_gap: Val::Px(8.0),
+            align_items: AlignItems::Stretch,
+            ..default()
+        };
+        if full_screen {
+            row_node.max_width = Val::Percent(100.0);
+        }
         parent
-            .spawn(Node {
-                width: Val::Percent(100.0),
-                height: Val::Percent(100.0),
-                flex_direction: FlexDirection::Row,
-                column_gap: Val::Px(8.0),
-                align_items: AlignItems::Stretch,
-                ..default()
-            })
+            .spawn(row_node)
             .with_children(|row| {
                 row.spawn((
                     ScrollablePanel,
@@ -241,7 +247,11 @@ pub fn spawn_scrollable_panel(
                         border: UiRect::all(Val::Px(1.0)),
                         ..default()
                     },
-                    BackgroundColor(Color::srgb(0.08, 0.09, 0.11)),
+                    BackgroundColor(if full_screen {
+                        Color::srgb(0.08, 0.09, 0.11)
+                    } else {
+                        BG_PANEL
+                    }),
                     BorderColor(BORDER_HAIRLINE),
                     BorderRadius::all(Val::Px(12.0)),
                 ))
@@ -259,16 +269,14 @@ pub fn spawn_scrollable_panel(
                 });
 
                 // Slim vertical scroll rail with Up / Down tap buttons for easy mobile scrolling
-                row.spawn((
-                    Node {
-                        width: Val::Px(42.0),
-                        height: Val::Percent(100.0),
-                        flex_direction: FlexDirection::Column,
-                        justify_content: JustifyContent::SpaceBetween,
-                        row_gap: Val::Px(8.0),
-                        ..default()
-                    },
-                ))
+                row.spawn(Node {
+                    width: Val::Px(42.0),
+                    height: Val::Percent(100.0),
+                    flex_direction: FlexDirection::Column,
+                    justify_content: JustifyContent::SpaceBetween,
+                    row_gap: Val::Px(8.0),
+                    ..default()
+                })
                 .with_children(|rail| {
                     for (label, step_btn) in [("^", ScrollStepBtn::Up), ("v", ScrollStepBtn::Down)]
                     {

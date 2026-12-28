@@ -1,11 +1,26 @@
 use std::collections::HashMap;
+use std::io::Cursor;
 
 use bevy::asset::RenderAssetUsages;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use image::codecs::jpeg::JpegEncoder;
 use image::imageops::FilterType;
-use image::{DynamicImage, Rgba, RgbaImage};
+use image::{DynamicImage, ImageReader, Limits, Rgba, RgbaImage};
+
+fn decode_bounded_face(bytes: &[u8], max_dim: u32, max_alloc: u64) -> Result<DynamicImage, String> {
+    let mut reader = ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|e| format!("Invalid face image header: {e}"))?;
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(max_dim);
+    limits.max_image_height = Some(max_dim);
+    limits.max_alloc = Some(max_alloc);
+    reader.limits(limits);
+    reader
+        .decode()
+        .map_err(|e| format!("Could not decode face image (PNG/JPG/WebP): {e}"))
+}
 
 #[derive(Resource, Default)]
 pub struct FaceTextureStore {
@@ -89,8 +104,10 @@ impl FaceTextureStore {
         player_id: u32,
         jpeg_bytes: &[u8],
     ) -> Result<(), String> {
-        let img = image::load_from_memory(jpeg_bytes)
-            .map_err(|e| format!("Failed decoding remote face JPEG: {e}"))?;
+        if jpeg_bytes.len() > 128 * 1024 {
+            return Err("Remote face JPEG exceeds 128 KB limit".to_string());
+        }
+        let img = decode_bounded_face(jpeg_bytes, 1024, 8 * 1024 * 1024)?;
         let mut rgba = img.resize_exact(256, 256, FilterType::Triangle).to_rgba8();
         apply_oval_alpha_feather(&mut rgba);
         let handle = images.add(rgba_to_bevy_image(&rgba));
@@ -194,8 +211,7 @@ pub fn process_face_photo(
     cartoonize: bool,
     skin_tone: [f32; 3],
 ) -> Result<(RgbaImage, Vec<u8>), String> {
-    let decoded = image::load_from_memory(bytes)
-        .map_err(|e| format!("Could not decode face image (PNG/JPG/WebP): {e}"))?;
+    let decoded = decode_bounded_face(bytes, 4096, 64 * 1024 * 1024)?;
 
     let (src_w, src_h) = (decoded.width().max(1), decoded.height().max(1));
     let min_dim = src_w.min(src_h) as f32;

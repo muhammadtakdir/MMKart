@@ -192,11 +192,70 @@ impl CustomTrackStore {
     }
 }
 
+const MAX_TRACK_FILE_BYTES: u64 = 16 * 1024 * 1024;
+
+pub fn sanitize_remote_custom_track(def: &mut CustomTrackDef) -> bool {
+    def.name = def
+        .name
+        .chars()
+        .filter(|c| c.is_ascii_graphic() || *c == ' ')
+        .take(32)
+        .collect();
+    if def.name.trim().is_empty() {
+        def.name = "LAN Circuit".to_string();
+    }
+    def.subtitle = def
+        .subtitle
+        .chars()
+        .filter(|c| c.is_ascii_graphic() || *c == ' ')
+        .take(80)
+        .collect();
+    def.attribution = def
+        .attribution
+        .chars()
+        .filter(|c| c.is_ascii_graphic() || *c == ' ')
+        .take(80)
+        .collect();
+    // Never accept filesystem paths from remote hosts
+    def.facade_dir = None;
+
+    def.points.retain(|p| {
+        p.pos.iter().all(|v| v.is_finite() && v.abs() <= 20_000.0)
+            && p.bank_rad.is_finite()
+            && p.road_width.is_finite()
+    });
+    def.points.truncate(256);
+    for p in &mut def.points {
+        p.bank_rad = p.bank_rad.clamp(-0.35, 0.35);
+        p.road_width = p.road_width.clamp(8.0, 40.0);
+    }
+    if def.points.len() < 4 {
+        return false;
+    }
+
+    def.buildings.retain(|b| {
+        b.pos.iter().all(|v| v.is_finite() && v.abs() <= 20_000.0)
+            && b.size.iter().all(|v| v.is_finite() && *v > 0.5 && *v <= 120.0)
+            && b.yaw.is_finite()
+    });
+    def.buildings.truncate(128);
+    for b in &mut def.buildings {
+        b.facade_image = None;
+        b.side_image = None;
+    }
+    true
+}
+
 pub fn init_custom_tracks(mut commands: Commands) {
     commands.insert_resource(CustomTrackStore::load_from_disk());
 }
 
 pub fn import_track_file(path: &Path, assigned_id: u32) -> Result<CustomTrackDef, String> {
+    if let Ok(meta) = std::fs::metadata(path) {
+        if meta.len() > MAX_TRACK_FILE_BYTES {
+            return Err("Track file exceeds 16 MB safety limit".to_string());
+        }
+    }
     let raw = std::fs::read_to_string(path)
         .map_err(|e| format!("Failed reading track file {}: {e}", path.display()))?;
     let stem = path
@@ -651,5 +710,37 @@ mod tests {
             rich.buildings[0].side_image.as_deref(),
             Some("assets/buildings/street360/ad_shop.jpg")
         );
+    }
+
+    #[test]
+    fn sanitize_remote_track_strips_file_paths_and_nan() {
+        let mut def = CustomTrackDef {
+            id: 5,
+            name: "Evil\nTrack".into(),
+            subtitle: "Sub".into(),
+            theme: CustomTrackTheme::CityAsphalt,
+            attribution: "Attr".into(),
+            facade_dir: Some("../../Windows/System32".into()),
+            points: vec![
+                CustomControlPoint { pos: [0.0, 0.0, 0.0], bank_rad: 0.0, road_width: 14.0 },
+                CustomControlPoint { pos: [40.0, 0.0, 0.0], bank_rad: 0.0, road_width: 14.0 },
+                CustomControlPoint { pos: [f32::NAN, 0.0, 0.0], bank_rad: 0.0, road_width: 14.0 },
+                CustomControlPoint { pos: [40.0, 0.0, 40.0], bank_rad: 0.0, road_width: 14.0 },
+                CustomControlPoint { pos: [0.0, 0.0, 40.0], bank_rad: 0.0, road_width: 14.0 },
+            ],
+            buildings: vec![TrackBuilding {
+                pos: [10.0, 5.0, 10.0],
+                size: [8.0, 10.0, 8.0],
+                yaw: 0.0,
+                side: 1.0,
+                facade_image: Some("/etc/passwd".into()),
+                side_image: Some("..\\..\\secret.png".into()),
+            }],
+        };
+        assert!(sanitize_remote_custom_track(&mut def));
+        assert!(def.facade_dir.is_none());
+        assert_eq!(def.points.len(), 4);
+        assert!(def.buildings[0].facade_image.is_none());
+        assert!(def.buildings[0].side_image.is_none());
     }
 }

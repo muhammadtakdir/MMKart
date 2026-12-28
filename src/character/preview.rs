@@ -27,68 +27,65 @@ pub fn setup_preview_stage(
         return;
     }
 
-    // On Android, menus cover 100% of the screen so a lightweight 2D camera removes
-    // the 3D render pass + UI-over-3D pass contention that causes low-end GPU menu flicker.
-    #[cfg(target_os = "android")]
-    {
-        commands.spawn((PreviewEntity, Camera2d, Msaa::Off));
-        let _ = (&mut meshes, &mut materials);
-        return;
-    }
+    commands.insert_resource(AmbientLight {
+        color: Color::srgb(0.82, 0.86, 0.94),
+        brightness: 450.0,
+        ..default()
+    });
 
-    #[cfg(not(target_os = "android"))]
-    {
-        commands.insert_resource(AmbientLight {
-            color: Color::srgb(0.82, 0.86, 0.94),
-            brightness: 450.0,
+    commands.spawn((
+        PreviewEntity,
+        DirectionalLight {
+            color: Color::srgb(1.0, 0.96, 0.90),
+            illuminance: 11_000.0,
+            shadows_enabled: !cfg!(target_os = "android"),
             ..default()
-        });
+        },
+        Transform::from_xyz(4.0, 7.0, -5.0).looking_at(Vec3::ZERO, Vec3::Y),
+    ));
 
-        commands.spawn((
-            PreviewEntity,
-            DirectionalLight {
-                color: Color::srgb(1.0, 0.96, 0.90),
-                illuminance: 11_000.0,
-                shadows_enabled: true,
-                ..default()
-            },
-            Transform::from_xyz(4.0, 7.0, -5.0).looking_at(Vec3::ZERO, Vec3::Y),
-        ));
+    // Positioned slightly right so left-aligned UI panels frame the kart cleanly.
+    // Msaa::Off prevents DX12 ResolveSubresource validation error #1422;
+    // NoIndirectDrawing + disabled Android tonemapping/dither stabilize mobile GPUs.
+    commands.spawn((
+        PreviewEntity,
+        Camera3d::default(),
+        Msaa::Off,
+        NoIndirectDrawing,
+        if cfg!(target_os = "android") {
+            Tonemapping::None
+        } else {
+            Tonemapping::TonyMcMapface
+        },
+        if cfg!(target_os = "android") {
+            DebandDither::Disabled
+        } else {
+            DebandDither::Enabled
+        },
+        Transform::from_xyz(-0.9, 1.75, -4.3).looking_at(Vec3::new(-0.55, 0.72, 0.0), Vec3::Y),
+    ));
 
-        // Positioned slightly right so left-aligned UI panels frame the kart cleanly.
-        // Msaa::Off prevents DX12 ResolveSubresource validation error #1422 on main_texture_a.
-        commands.spawn((
-            PreviewEntity,
-            Camera3d::default(),
-            Msaa::Off,
-            NoIndirectDrawing,
-            Tonemapping::TonyMcMapface,
-            DebandDither::Enabled,
-            Transform::from_xyz(-0.9, 1.75, -4.3).looking_at(Vec3::new(-0.55, 0.72, 0.0), Vec3::Y),
-        ));
-
-        // Turntable plinth
-        commands.spawn((
-            PreviewEntity,
-            Mesh3d(meshes.add(Cylinder::new(1.85, 0.16))),
-            MeshMaterial3d(materials.add(StandardMaterial {
-                base_color: Color::srgb(0.14, 0.16, 0.20),
-                metallic: 0.3,
-                perceptual_roughness: 0.45,
-                ..default()
-            })),
-            Transform::from_xyz(0.0, -0.08, 0.0),
-        ));
-        commands.spawn((
-            PreviewEntity,
-            Mesh3d(meshes.add(Cylinder::new(1.92, 0.05))),
-            MeshMaterial3d(materials.add(StandardMaterial {
-                base_color: Color::srgb(0.88, 0.22, 0.20),
-                ..default()
-            })),
-            Transform::from_xyz(0.0, -0.04, 0.0),
-        ));
-    }
+    // Turntable plinth
+    commands.spawn((
+        PreviewEntity,
+        Mesh3d(meshes.add(Cylinder::new(1.85, 0.16))),
+        MeshMaterial3d(materials.add(StandardMaterial {
+            base_color: Color::srgb(0.14, 0.16, 0.20),
+            metallic: 0.3,
+            perceptual_roughness: 0.45,
+            ..default()
+        })),
+        Transform::from_xyz(0.0, -0.08, 0.0),
+    ));
+    commands.spawn((
+        PreviewEntity,
+        Mesh3d(meshes.add(Cylinder::new(1.92, 0.05))),
+        MeshMaterial3d(materials.add(StandardMaterial {
+            base_color: Color::srgb(0.88, 0.22, 0.20),
+            ..default()
+        })),
+        Transform::from_xyz(0.0, -0.04, 0.0),
+    ));
 }
 
 pub fn cleanup_preview_stage(
@@ -112,10 +109,6 @@ pub fn sync_preview_kart(
     existing: Query<Entity, With<PreviewTurntable>>,
     state: Res<State<AppState>>,
 ) {
-    if cfg!(target_os = "android") {
-        return;
-    }
-
     let in_preview_state = matches!(
         state.get(),
         AppState::MainMenu

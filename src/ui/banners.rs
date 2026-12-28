@@ -48,7 +48,16 @@ pub fn setup_banner_manager(
             },
         ))
         .with_children(|root| {
-            spawn_scrollable_panel(root, Val::Px(560.0), Val::Percent(95.0), 16.0, 7.0, is_mobile_ui(&settings), |panel| {
+            let mobile = is_mobile_ui(&settings);
+            spawn_scrollable_panel(
+                root,
+                Val::Px(560.0),
+                Val::Percent(95.0),
+                16.0,
+                7.0,
+                mobile,
+                mobile,
+                |panel| {
                 panel
                     .spawn(Node {
                         justify_content: JustifyContent::SpaceBetween,

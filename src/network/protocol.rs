@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use bincode::Options;
 use serde::{Deserialize, Serialize};
 
 use crate::character::custom::CustomHumanConfig;
@@ -11,6 +12,11 @@ pub const GAME_PORT: u16 = 37420;
 pub const PROTOCOL_MAGIC: [u8; 4] = *b"MMK1";
 pub const BEACON_MAGIC: [u8; 4] = *b"MMB1";
 pub const FACE_CHUNK_SIZE: usize = 900;
+pub const MAX_UDP_PACKET_BYTES: usize = 65_536;
+pub const MAX_REASSEMBLY_CHUNKS: u16 = 128;
+pub const MAX_CHUNK_DATA_BYTES: usize = 1024;
+pub const MAX_REASSEMBLED_BYTES: usize = 96 * 1024;
+pub const MAX_LAN_PLAYERS: usize = 8;
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct DiscoveryBeacon {
@@ -99,6 +105,45 @@ pub enum NetPacket {
     },
 }
 
+pub fn sanitize_net_label(s: &str, max_len: usize, fallback: &str) -> String {
+    let clean: String = s
+        .chars()
+        .filter(|c| c.is_ascii_graphic() || *c == ' ')
+        .take(max_len)
+        .collect();
+    let trimmed = clean.trim();
+    if trimmed.is_empty() {
+        fallback.to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+pub fn sanitize_profile(profile: &mut PlayerNetProfile) {
+    profile.name = sanitize_net_label(&profile.name, 16, "Racer");
+    profile.custom.name = profile.name.clone();
+    // Never trust filesystem paths sent by remote LAN peers
+    profile.custom.face_image_path = None;
+    profile.custom.face_zoom = profile.custom.face_zoom.clamp(0.5, 3.0);
+    if !profile.custom.face_zoom.is_finite() {
+        profile.custom.face_zoom = 1.0;
+    }
+    profile.custom.face_offset_y = profile.custom.face_offset_y.clamp(-0.6, 0.6);
+    if !profile.custom.face_offset_y.is_finite() {
+        profile.custom.face_offset_y = 0.0;
+    }
+    for arr in [
+        &mut profile.custom.skin_tone,
+        &mut profile.custom.hair_color,
+        &mut profile.custom.outfit_color,
+        &mut profile.custom.kart_color,
+    ] {
+        for c in arr.iter_mut() {
+            *c = if c.is_finite() { c.clamp(0.0, 1.0) } else { 0.5 };
+        }
+    }
+}
+
 pub fn encode_packet(pkt: &NetPacket) -> Vec<u8> {
     let mut out = Vec::with_capacity(64);
     out.extend_from_slice(&PROTOCOL_MAGIC);
@@ -109,10 +154,15 @@ pub fn encode_packet(pkt: &NetPacket) -> Vec<u8> {
 }
 
 pub fn decode_packet(buf: &[u8]) -> Option<NetPacket> {
-    if buf.len() <= 4 || buf[..4] != PROTOCOL_MAGIC {
+    if buf.len() <= 4 || buf.len() > MAX_UDP_PACKET_BYTES || buf[..4] != PROTOCOL_MAGIC {
         return None;
     }
-    bincode::deserialize(&buf[4..]).ok()
+    bincode::DefaultOptions::new()
+        .with_fixint_encoding()
+        .reject_trailing_bytes()
+        .with_limit(MAX_UDP_PACKET_BYTES as u64)
+        .deserialize(&buf[4..])
+        .ok()
 }
 
 pub fn encode_beacon(beacon: &DiscoveryBeacon) -> Vec<u8> {
@@ -125,10 +175,18 @@ pub fn encode_beacon(beacon: &DiscoveryBeacon) -> Vec<u8> {
 }
 
 pub fn decode_beacon(buf: &[u8]) -> Option<DiscoveryBeacon> {
-    if buf.len() <= 4 || buf[..4] != BEACON_MAGIC {
+    if buf.len() <= 4 || buf.len() > MAX_UDP_PACKET_BYTES || buf[..4] != BEACON_MAGIC {
         return None;
     }
-    bincode::deserialize(&buf[4..]).ok()
+    let mut beacon: DiscoveryBeacon = bincode::DefaultOptions::new()
+        .with_fixint_encoding()
+        .reject_trailing_bytes()
+        .with_limit(4096)
+        .deserialize(&buf[4..])
+        .ok()?;
+    beacon.room_name = sanitize_net_label(&beacon.room_name, 32, "MMKart Room");
+    beacon.host_name = sanitize_net_label(&beacon.host_name, 16, "Host");
+    Some(beacon)
 }
 
 pub fn split_face_chunks(player_id: u32, data: &[u8]) -> Vec<NetPacket> {
@@ -177,7 +235,12 @@ pub struct FaceReassembler {
 
 impl FaceReassembler {
     pub fn push_chunk(&mut self, chunk_idx: u16, total_chunks: u16, data: Vec<u8>) -> Option<Vec<u8>> {
-        if total_chunks == 0 || chunk_idx >= total_chunks {
+        if total_chunks == 0
+            || total_chunks > MAX_REASSEMBLY_CHUNKS
+            || chunk_idx >= total_chunks
+            || data.is_empty()
+            || data.len() > MAX_CHUNK_DATA_BYTES
+        {
             return None;
         }
         if self.total_chunks != total_chunks {
@@ -187,7 +250,13 @@ impl FaceReassembler {
         }
         self.chunks.insert(chunk_idx, data);
         if self.chunks.len() == total_chunks as usize {
-            let mut full = Vec::new();
+            let total_bytes: usize = self.chunks.values().map(|c| c.len()).sum();
+            if total_bytes > MAX_REASSEMBLED_BYTES {
+                self.chunks.clear();
+                self.total_chunks = 0;
+                return None;
+            }
+            let mut full = Vec::with_capacity(total_bytes);
             for i in 0..total_chunks {
                 if let Some(part) = self.chunks.get(&i) {
                     full.extend_from_slice(part);
@@ -269,5 +338,33 @@ mod tests {
             }
         }
         assert_eq!(out.as_deref(), Some(fake_banner.as_slice()));
+    }
+
+    #[test]
+    fn decode_packet_rejects_oversized_length_prefix_without_oom() {
+        let mut malicious = Vec::from(PROTOCOL_MAGIC);
+        // Variant index 4 (FaceChunk) + fake u64 length = u64::MAX
+        malicious.extend_from_slice(&4u32.to_le_bytes());
+        malicious.extend_from_slice(&1u32.to_le_bytes());
+        malicious.extend_from_slice(&0u16.to_le_bytes());
+        malicious.extend_from_slice(&1u16.to_le_bytes());
+        malicious.extend_from_slice(&u64::MAX.to_le_bytes());
+        assert!(decode_packet(&malicious).is_none());
+    }
+
+    #[test]
+    fn reassembler_rejects_excessive_chunks_and_oversized_payloads() {
+        let mut reassembler = FaceReassembler::default();
+        assert!(reassembler
+            .push_chunk(0, MAX_REASSEMBLY_CHUNKS + 1, vec![1, 2, 3])
+            .is_none());
+        assert!(reassembler
+            .push_chunk(0, 1, vec![0u8; MAX_CHUNK_DATA_BYTES + 1])
+            .is_none());
+
+        for idx in 0..MAX_REASSEMBLY_CHUNKS {
+            let res = reassembler.push_chunk(idx, MAX_REASSEMBLY_CHUNKS, vec![7u8; MAX_CHUNK_DATA_BYTES]);
+            assert!(res.is_none());
+        }
     }
 }

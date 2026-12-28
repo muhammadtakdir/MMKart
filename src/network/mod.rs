@@ -10,13 +10,13 @@ use crate::character::custom::CustomHumanConfig;
 use crate::character::face_texture::FaceTextureStore;
 use crate::kart::{Kart, LocalPlayerKart, RaceClock, RemotePlayerKart};
 use crate::network::protocol::{
-    split_banner_chunks, split_face_chunks, DiscoveryBeacon, FaceReassembler, KartStatePacket,
-    NetPacket, PlayerNetProfile, GAME_PORT,
+    sanitize_profile, split_banner_chunks, split_face_chunks, DiscoveryBeacon, FaceReassembler,
+    KartStatePacket, NetPacket, PlayerNetProfile, GAME_PORT, MAX_LAN_PLAYERS,
 };
 use crate::network::transport::{detect_local_lan_ip, LanTransport};
 use crate::state::{AppState, CharacterId, RaceSettings, TrackId};
-use crate::track::banners::SponsorBannerStore;
-use crate::track::osm_import::{CustomTrackDef, CustomTrackStore};
+use crate::track::banners::{SponsorBannerStore, MAX_BANNERS};
+use crate::track::osm_import::{sanitize_remote_custom_track, CustomTrackDef, CustomTrackStore};
 use crate::track::preview::TrackPreviewStore;
 use crate::track::ActiveTrack;
 
@@ -297,7 +297,7 @@ fn poll_lan_discovery_and_packets(
             {
                 existing.beacon = beacon;
                 existing.last_seen = now;
-            } else {
+            } else if lan.discovered_rooms.len() < 32 {
                 lan.discovered_rooms.push(DiscoveredRoom {
                     addr: game_addr,
                     beacon,
@@ -344,9 +344,13 @@ fn poll_lan_discovery_and_packets(
     for (src_addr, pkt) in packets {
         match pkt {
             NetPacket::JoinRequest { mut profile } if lan.role == LanRole::Host => {
+                sanitize_profile(&mut profile);
                 let assigned_id = if let Some(&existing_id) = lan.clients.get(&src_addr) {
                     existing_id
                 } else {
+                    if lan.lobby_players.len() >= MAX_LAN_PLAYERS {
+                        continue;
+                    }
                     let id = lan.next_client_id;
                     lan.next_client_id += 1;
                     lan.clients.insert(src_addr, id);
@@ -418,8 +422,12 @@ fn poll_lan_discovery_and_packets(
             NetPacket::JoinAccept {
                 assigned_id,
                 track,
-                players,
-            } if lan.role == LanRole::Client => {
+                mut players,
+            } if lan.role == LanRole::Client && lan.host_addr == Some(src_addr) => {
+                players.truncate(MAX_LAN_PLAYERS);
+                for p in &mut players {
+                    sanitize_profile(p);
+                }
                 lan.local_player_id = assigned_id;
                 lan.lobby_players = players;
                 settings.selected_track = track;
@@ -436,7 +444,13 @@ fn poll_lan_discovery_and_packets(
                 }
             }
 
-            NetPacket::LobbySync { track, players } if lan.role == LanRole::Client => {
+            NetPacket::LobbySync { track, mut players }
+                if lan.role == LanRole::Client && lan.host_addr == Some(src_addr) =>
+            {
+                players.truncate(MAX_LAN_PLAYERS);
+                for p in &mut players {
+                    sanitize_profile(p);
+                }
                 settings.selected_track = track;
                 lan.lobby_players = players;
             }
@@ -447,6 +461,19 @@ fn poll_lan_discovery_and_packets(
                 total_chunks,
                 data,
             } => {
+                // Authenticate sender: Host verifies src_addr owns player_id; Client verifies packet came from Host
+                let sender_authorized = match lan.role {
+                    LanRole::Host => lan.clients.get(&src_addr) == Some(&player_id),
+                    LanRole::Client => {
+                        lan.host_addr == Some(src_addr)
+                            && lan.lobby_players.iter().any(|p| p.player_id == player_id)
+                    }
+                    LanRole::Offline => false,
+                };
+                if !sender_authorized {
+                    continue;
+                }
+
                 let completed = lan
                     .face_reassemblers
                     .entry(player_id)
@@ -485,7 +512,10 @@ fn poll_lan_discovery_and_packets(
                 chunk_idx,
                 total_chunks,
                 data,
-            } if lan.role == LanRole::Client => {
+            } if lan.role == LanRole::Client && lan.host_addr == Some(src_addr) => {
+                if banner_idx as usize >= MAX_BANNERS || total_banners as usize > MAX_BANNERS {
+                    continue;
+                }
                 let completed = lan
                     .banner_reassemblers
                     .entry(banner_idx)
@@ -504,26 +534,37 @@ fn poll_lan_discovery_and_packets(
             NetPacket::StartRace {
                 track,
                 total_laps,
-                grid,
+                mut grid,
                 custom_track,
-            } if lan.role == LanRole::Client => {
-                let effective_track = if let Some(def) = custom_track {
-                    let tid = custom_tracks.upsert_track(def);
-                    let spline = custom_tracks.spline_for(tid);
-                    let theme = custom_tracks.theme_for(tid);
-                    track_previews.insert_or_update(&mut images, tid, &spline, theme);
-                    tid
+            } if lan.role == LanRole::Client && lan.host_addr == Some(src_addr) => {
+                grid.truncate(MAX_LAN_PLAYERS);
+                for p in &mut grid {
+                    sanitize_profile(p);
+                }
+                let effective_track = if let Some(mut def) = custom_track {
+                    if sanitize_remote_custom_track(&mut def) {
+                        let tid = custom_tracks.upsert_track(def);
+                        let spline = custom_tracks.spline_for(tid);
+                        let theme = custom_tracks.theme_for(tid);
+                        track_previews.insert_or_update(&mut images, tid, &spline, theme);
+                        tid
+                    } else {
+                        TrackId::MeadowCircuit
+                    }
                 } else {
                     track
                 };
                 settings.selected_track = effective_track;
-                settings.total_laps = total_laps;
+                settings.total_laps = total_laps.clamp(1, 10);
                 settings.is_lan_race = true;
                 lan.grid_players = grid;
                 next_state.set(AppState::LoadingTrack);
             }
 
             NetPacket::KartState(k_pkt) if lan.role == LanRole::Host => {
+                if lan.clients.get(&src_addr) != Some(&k_pkt.player_id) {
+                    continue;
+                }
                 for (mut kart, mut rk) in &mut remote_karts {
                     if rk.player_id == k_pkt.player_id {
                         apply_kart_packet(&mut kart, &mut rk, &k_pkt);
@@ -535,12 +576,12 @@ fn poll_lan_discovery_and_packets(
                 race_time,
                 karts: snapshots,
                 ..
-            } if lan.role == LanRole::Client => {
-                if race_time > 0.0 && !race_clock.started {
+            } if lan.role == LanRole::Client && lan.host_addr == Some(src_addr) => {
+                if race_time > 0.0 && race_time.is_finite() && !race_clock.started {
                     race_clock.started = true;
                     race_clock.countdown = 0.0;
                 }
-                for snap in snapshots {
+                for snap in snapshots.into_iter().take(MAX_LAN_PLAYERS) {
                     if snap.player_id == lan.local_player_id {
                         continue;
                     }
@@ -553,10 +594,14 @@ fn poll_lan_discovery_and_packets(
             }
 
             NetPacket::Leave { player_id } => {
-                if lan.role == LanRole::Host {
+                if lan.role == LanRole::Host && lan.clients.get(&src_addr) == Some(&player_id) {
                     lan.clients.remove(&src_addr);
                     lan.lobby_players.retain(|p| p.player_id != player_id);
-                } else if lan.role == LanRole::Client && player_id == 1 {
+                    lan.face_reassemblers.remove(&player_id);
+                } else if lan.role == LanRole::Client
+                    && lan.host_addr == Some(src_addr)
+                    && player_id == 1
+                {
                     lan.leave_room();
                     lan.status_text = "Host closed the room".to_string();
                 }
@@ -586,24 +631,46 @@ fn poll_lan_discovery_and_packets(
 }
 
 fn apply_kart_packet(kart: &mut Kart, rk: &mut RemotePlayerKart, pkt: &KartStatePacket) {
+    if !pkt.pos.iter().all(|v| v.is_finite() && v.abs() <= 50_000.0)
+        || !pkt.yaw.is_finite()
+        || !pkt.speed.is_finite()
+        || !pkt.steer.is_finite()
+        || !pkt.progress_s.is_finite()
+        || !pkt.drift.is_finite()
+    {
+        return;
+    }
     let prev_speed = kart.speed;
+    let clamped_speed = pkt.speed.clamp(-15.0, 55.0);
     rk.target_pos = Vec3::from_array(pkt.pos);
-    rk.target_yaw = pkt.yaw;
-    rk.target_speed = pkt.speed;
+    rk.target_yaw = pkt.yaw.rem_euclid(std::f32::consts::TAU);
+    rk.target_speed = clamped_speed;
     rk.initialized = true;
-    kart.speed = pkt.speed;
-    kart.yaw = pkt.yaw;
-    kart.steer_visual = pkt.steer;
-    kart.reversing = pkt.speed < -0.25;
-    kart.braking = pkt.speed < prev_speed - 0.35 || kart.reversing;
-    kart.lap = pkt.lap;
-    kart.progress_s = pkt.progress_s;
-    kart.drift_dir = pkt.drift;
-    kart.boost_timer = pkt.boost_timer;
-    kart.shield_timer = pkt.shield_timer;
-    kart.spin_timer = pkt.spin_timer;
+    kart.speed = clamped_speed;
+    kart.yaw = rk.target_yaw;
+    kart.steer_visual = pkt.steer.clamp(-1.5, 1.5);
+    kart.reversing = clamped_speed < -0.25;
+    kart.braking = clamped_speed < prev_speed - 0.35 || kart.reversing;
+    kart.lap = pkt.lap.clamp(1, 20);
+    kart.progress_s = pkt.progress_s.clamp(0.0, 500_000.0);
+    kart.drift_dir = pkt.drift.clamp(-1.5, 1.5);
+    kart.boost_timer = if pkt.boost_timer.is_finite() {
+        pkt.boost_timer.clamp(0.0, 15.0)
+    } else {
+        0.0
+    };
+    kart.shield_timer = if pkt.shield_timer.is_finite() {
+        pkt.shield_timer.clamp(0.0, 15.0)
+    } else {
+        0.0
+    };
+    kart.spin_timer = if pkt.spin_timer.is_finite() {
+        pkt.spin_timer.clamp(0.0, 15.0)
+    } else {
+        0.0
+    };
     kart.finished = pkt.finished;
-    kart.finish_time = pkt.finish_time;
+    kart.finish_time = pkt.finish_time.filter(|t| t.is_finite() && *t >= 0.0);
 }
 
 fn sync_race_karts_lan(

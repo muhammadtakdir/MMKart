@@ -1,4 +1,4 @@
-use std::io::{Read, Write};
+use std::io::{Cursor, Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver};
@@ -10,7 +10,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use image::codecs::jpeg::JpegEncoder;
 use image::imageops::FilterType;
-use image::{DynamicImage, Rgba, RgbaImage};
+use image::{DynamicImage, ImageReader, Limits, Rgba, RgbaImage};
 use serde::{Deserialize, Serialize};
 
 use crate::state::{AppState, RaceEntity};
@@ -19,7 +19,7 @@ use crate::track::spline::TrackSpline;
 
 pub const BANNER_W: u32 = 512;
 pub const BANNER_H: u32 = 128;
-const MAX_BANNERS: usize = 8;
+pub const MAX_BANNERS: usize = 8;
 const MAX_HTTP_BODY_BYTES: usize = 4 * 1024 * 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -304,7 +304,10 @@ impl SponsorBannerStore {
         if total_banners == 0 || banner_idx >= total_banners || total_banners > MAX_BANNERS {
             return Err("Invalid remote banner index".to_string());
         }
-        let img = image::load_from_memory(jpeg_bytes)
+        if jpeg_bytes.len() > 128 * 1024 {
+            return Err("Remote banner exceeds 128 KB limit".to_string());
+        }
+        let img = decode_bounded_image(jpeg_bytes, 1024, 8 * 1024 * 1024)
             .map_err(|e| format!("Failed decoding LAN banner JPEG: {e}"))?;
         let rgba = img
             .resize_exact(BANNER_W, BANNER_H, FilterType::Triangle)
@@ -407,9 +410,22 @@ pub fn encode_banner_jpeg(rgba: &RgbaImage) -> Result<Vec<u8>, String> {
     Ok(buf)
 }
 
+fn decode_bounded_image(bytes: &[u8], max_dim: u32, max_alloc: u64) -> Result<DynamicImage, String> {
+    let mut reader = ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|e| format!("Invalid image header: {e}"))?;
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(max_dim);
+    limits.max_image_height = Some(max_dim);
+    limits.max_alloc = Some(max_alloc);
+    reader.limits(limits);
+    reader
+        .decode()
+        .map_err(|e| format!("Failed decoding banner image: {e}"))
+}
+
 pub fn prepare_banner_image(bytes: &[u8]) -> Result<(RgbaImage, Vec<u8>), String> {
-    let decoded = image::load_from_memory(bytes)
-        .map_err(|e| format!("Failed decoding banner image: {e}"))?;
+    let decoded = decode_bounded_image(bytes, 4096, 64 * 1024 * 1024)?;
     let rgba = decoded
         .resize_exact(BANNER_W, BANNER_H, FilterType::Triangle)
         .to_rgba8();
@@ -449,19 +465,45 @@ fn load_local_banner_files(dir: &Path) -> Vec<(String, RgbaImage, Vec<u8>)> {
 }
 
 pub fn parse_http_url(url: &str) -> Option<(String, u16, String)> {
+    if url.chars().any(|c| c.is_control() || c == ' ') {
+        return None;
+    }
     let rest = url.trim().strip_prefix("http://")?;
     let (host_port, path) = match rest.find('/') {
         Some(idx) => (&rest[..idx], &rest[idx..]),
         None => (rest, "/"),
     };
-    if host_port.is_empty() {
+    if host_port.is_empty() || host_port.contains('@') || path.contains('@') {
         return None;
     }
     let (host, port) = match host_port.rsplit_once(':') {
         Some((h, p)) => (h.to_string(), p.parse::<u16>().ok()?),
         None => (host_port.to_string(), 80),
     };
+    if host.is_empty() {
+        return None;
+    }
     Some((host, port, path.to_string()))
+}
+
+pub fn is_same_http_origin(base_host: &str, base_port: u16, candidate_url: &str) -> Option<String> {
+    if candidate_url.chars().any(|c| c.is_control() || c == ' ') {
+        return None;
+    }
+    if candidate_url.starts_with("http://") {
+        let (h, p, _) = parse_http_url(candidate_url)?;
+        if h.eq_ignore_ascii_case(base_host) && p == base_port {
+            Some(candidate_url.to_string())
+        } else {
+            None
+        }
+    } else if candidate_url.starts_with("https://") || candidate_url.starts_with("//") {
+        None
+    } else if candidate_url.starts_with('/') {
+        Some(format!("http://{base_host}:{base_port}{candidate_url}"))
+    } else {
+        Some(format!("http://{base_host}:{base_port}/{candidate_url}"))
+    }
 }
 
 pub fn http_get_bytes(url: &str, timeout: Duration) -> Result<Vec<u8>, String> {
@@ -536,6 +578,9 @@ fn decode_chunked_body(mut body: &[u8]) -> Result<Vec<u8>, String> {
         if body.len() < chunk_len {
             return Err("Truncated chunked HTTP body".to_string());
         }
+        if out.len() + chunk_len > MAX_HTTP_BODY_BYTES {
+            return Err("Chunked HTTP response exceeded 4 MB limit".to_string());
+        }
         out.extend_from_slice(&body[..chunk_len]);
         body = &body[chunk_len..];
         if body.starts_with(b"\r\n") {
@@ -553,16 +598,11 @@ pub fn fetch_banners_from_server(manifest_url: &str) -> Result<FetchedBannerSet,
 
     let (base_host, base_port, _) =
         parse_http_url(manifest_url).ok_or_else(|| "Invalid manifest URL".to_string())?;
-    let base_origin = format!("http://{base_host}:{base_port}");
 
     let mut items = Vec::new();
     for entry in manifest.banners.into_iter().take(MAX_BANNERS) {
-        let img_url = if entry.image_url.starts_with("http://") {
-            entry.image_url
-        } else if entry.image_url.starts_with('/') {
-            format!("{base_origin}{}", entry.image_url)
-        } else {
-            format!("{base_origin}/{}", entry.image_url)
+        let Some(img_url) = is_same_http_origin(&base_host, base_port, &entry.image_url) else {
+            continue;
         };
         if let Ok(img_bytes) = http_get_bytes(&img_url, timeout) {
             if let Ok(prepared) = prepare_banner_image(&img_bytes) {
@@ -860,5 +900,24 @@ mod tests {
         assert_eq!(fetched.items[0].0.dimensions(), (BANNER_W, BANNER_H));
         assert!(!fetched.items[0].1.is_empty());
         assert!(fetched.label.contains("TestCorp"));
+    }
+
+    #[test]
+    fn parse_http_url_blocks_crlf_and_invalid_schemes() {
+        assert!(parse_http_url("http://127.0.0.1:8080/banners.json\r\nEvil: 1").is_none());
+        assert!(parse_http_url("http://user@127.0.0.1:8080/banners.json").is_none());
+        assert!(parse_http_url("https://example.com/banners.json").is_none());
+        assert!(parse_http_url("http://192.168.1.10:8080/banners.json").is_some());
+    }
+
+    #[test]
+    fn same_origin_check_blocks_ssrf_urls() {
+        assert!(is_same_http_origin("192.168.1.10", 8080, "http://169.254.169.254/latest").is_none());
+        assert!(is_same_http_origin("192.168.1.10", 8080, "http://192.168.1.10:9090/a.png").is_none());
+        assert!(is_same_http_origin("192.168.1.10", 8080, "//evil.com/a.png").is_none());
+        assert_eq!(
+            is_same_http_origin("192.168.1.10", 8080, "/sponsor.png").as_deref(),
+            Some("http://192.168.1.10:8080/sponsor.png")
+        );
     }
 }

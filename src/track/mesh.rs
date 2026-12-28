@@ -1,11 +1,55 @@
 use std::collections::HashMap;
-use std::path::Path;
+use std::io::Cursor;
+use std::path::{Component, Path, PathBuf};
 
 use bevy::asset::RenderAssetUsages;
 use bevy::prelude::*;
 use bevy::render::mesh::{Indices, PrimitiveTopology};
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use image::imageops::FilterType;
+use image::{DynamicImage, ImageReader, Limits};
+
+const MAX_BUILDING_IMAGE_BYTES: u64 = 16 * 1024 * 1024;
+
+pub fn resolve_safe_building_path(untrusted: &str) -> Option<PathBuf> {
+    if untrusted.is_empty() || untrusted.contains('\0') {
+        return None;
+    }
+    let normalized = untrusted.replace('\\', "/");
+    let raw_path = Path::new(&normalized);
+    for comp in raw_path.components() {
+        match comp {
+            Component::Prefix(_) | Component::RootDir | Component::ParentDir => return None,
+            Component::CurDir | Component::Normal(_) => {}
+        }
+    }
+    let root = Path::new("assets/buildings");
+    let joined = if normalized == "assets/buildings" || normalized.starts_with("assets/buildings/") {
+        PathBuf::from(normalized)
+    } else {
+        root.join(raw_path)
+    };
+    if let (Ok(canon_root), Ok(canon_target)) =
+        (std::fs::canonicalize(root), std::fs::canonicalize(&joined))
+    {
+        if !canon_target.starts_with(&canon_root) {
+            return None;
+        }
+    }
+    Some(joined)
+}
+
+fn decode_bounded_building_image(bytes: &[u8]) -> Option<DynamicImage> {
+    let mut reader = ImageReader::new(Cursor::new(bytes))
+        .with_guessed_format()
+        .ok()?;
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(4096);
+    limits.max_image_height = Some(4096);
+    limits.max_alloc = Some(64 * 1024 * 1024);
+    reader.limits(limits);
+    reader.decode().ok()
+}
 
 use crate::state::{RaceEntity, WeatherKind};
 use crate::track::banners::SponsorBannerStore;
@@ -43,13 +87,17 @@ impl BuildingFacadeStore {
         images: &mut Assets<Image>,
         path_str: &str,
     ) -> Option<Handle<Image>> {
-        let key = path_str.replace('\\', "/");
+        let safe_path = resolve_safe_building_path(path_str)?;
+        let key = safe_path.to_string_lossy().replace('\\', "/");
         if let Some(existing) = self.by_path.get(&key) {
             return Some(existing.clone());
         }
-        let path = Path::new(&key);
-        let bytes = std::fs::read(path).ok()?;
-        let decoded = image::load_from_memory(&bytes).ok()?;
+        let meta = std::fs::metadata(&safe_path).ok()?;
+        if meta.len() > MAX_BUILDING_IMAGE_BYTES {
+            return None;
+        }
+        let bytes = std::fs::read(&safe_path).ok()?;
+        let decoded = decode_bounded_building_image(&bytes)?;
         let resized = decoded
             .resize_exact(512, 512, FilterType::Triangle)
             .to_rgba8();
@@ -1034,8 +1082,10 @@ pub fn spawn_scenery_props(
                 ..default()
             });
 
-            let (dir_left, dir_right, dir_front, dir_side) = if let Some(dir) = facade_dir {
-                facades.load_dir_buckets(images, Path::new(dir))
+            let (dir_left, dir_right, dir_front, dir_side) = if let Some(dir) =
+                facade_dir.and_then(resolve_safe_building_path)
+            {
+                facades.load_dir_buckets(images, &dir)
             } else {
                 (Vec::new(), Vec::new(), Vec::new(), Vec::new())
             };
@@ -1244,5 +1294,18 @@ mod tests {
             let bytes = render_procedural_building_facade_rgba(v);
             assert_eq!(bytes.len(), (FACADE_W * FACADE_H * 4) as usize);
         }
+    }
+
+    #[test]
+    fn safe_building_path_blocks_traversal_and_absolute_paths() {
+        assert!(resolve_safe_building_path("../../etc/passwd").is_none());
+        assert!(resolve_safe_building_path("assets/buildings/../../secret.png").is_none());
+        assert!(resolve_safe_building_path("/etc/passwd").is_none());
+        assert!(resolve_safe_building_path(r"C:\Windows\win.ini").is_none());
+        assert!(resolve_safe_building_path("bad\0path.png").is_none());
+        assert_eq!(
+            resolve_safe_building_path("assets/buildings/street/front_left.jpg"),
+            Some(PathBuf::from("assets/buildings/street/front_left.jpg"))
+        );
     }
 }

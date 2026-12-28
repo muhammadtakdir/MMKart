@@ -80,7 +80,16 @@ pub fn setup_lobby(
             },
         ))
         .with_children(|root| {
-            spawn_scrollable_panel(root, Val::Px(510.0), Val::Percent(70.0), 14.0, 6.0, is_mobile_ui(&settings), |panel| {
+            let mobile = is_mobile_ui(&settings);
+            spawn_scrollable_panel(
+                root,
+                Val::Px(510.0),
+                Val::Percent(70.0),
+                14.0,
+                6.0,
+                mobile,
+                mobile,
+                |panel| {
                 panel
                     .spawn(Node {
                         justify_content: JustifyContent::SpaceBetween,

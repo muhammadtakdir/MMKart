@@ -165,7 +165,15 @@ fn spawn_main_menu_ui(
                 });
             }
 
-            spawn_scrollable_panel(root, Val::Px(416.0), Val::Percent(56.0), 14.0, 6.0, mobile, |panel| {
+            spawn_scrollable_panel(
+                root,
+                Val::Px(416.0),
+                Val::Percent(56.0),
+                14.0,
+                6.0,
+                mobile,
+                mobile,
+                |panel| {
                 if mobile {
                     panel
                         .spawn((
@@ -543,7 +551,16 @@ pub fn setup_character_select(
         ))
         .with_children(|root| {
             let mobile = is_mobile_ui(&settings);
-            spawn_scrollable_panel(root, Val::Px(476.0), Val::Percent(64.0), 14.0, 5.0, mobile, |panel| {
+            // Keep CharacterSelect side-aligned so the live 3D racer stays visible on the right
+            spawn_scrollable_panel(
+                root,
+                Val::Px(476.0),
+                Val::Percent(60.0),
+                14.0,
+                5.0,
+                false,
+                mobile,
+                |panel| {
                 panel
                     .spawn(Node {
                         justify_content: JustifyContent::SpaceBetween,

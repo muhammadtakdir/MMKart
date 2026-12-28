@@ -2,9 +2,9 @@
 """
 MMKart Sponsor Banner HTTP Server
 ---------------------------------
-Serves `/banners.json` and banner images (PNG/JPG/WebP) from a local directory
-over your LAN or HTTP network so every MMKart client or LAN host automatically
-displays company/sponsor billboards on the 3D track.
+Serves `/banners.json` and allow-listed banner images (PNG/JPG/WebP) from a local
+directory over your LAN or HTTP network so every MMKart client or LAN host
+automatically displays company/sponsor billboards on the 3D track.
 
 Usage:
   python tools/banner_server.py --dir assets/banners --port 8080
@@ -17,9 +17,11 @@ import argparse
 import functools
 import http.server
 import json
+import mimetypes
 import socket
 import socketserver
 import sys
+import urllib.parse
 from pathlib import Path
 from typing import List
 
@@ -42,21 +44,23 @@ def scan_banner_files(banner_dir: Path) -> List[Path]:
     if not banner_dir.exists():
         return []
     return sorted(
-        p for p in banner_dir.iterdir()
+        p
+        for p in banner_dir.iterdir()
         if p.is_file() and p.suffix.lower() in IMAGE_EXTS
     )
 
 
-class BannerHandler(http.server.SimpleHTTPRequestHandler):
-    def __init__(self, *args, directory: str, campaign: str, rotate_seconds: float, **kwargs):
+class BannerHandler(http.server.BaseHTTPRequestHandler):
+    def __init__(self, *args, banner_dir: Path, campaign: str, rotate_seconds: float, **kwargs):
+        self.banner_dir = banner_dir.resolve()
         self.campaign = campaign
         self.rotate_seconds = rotate_seconds
-        super().__init__(*args, directory=directory, **kwargs)
+        super().__init__(*args, **kwargs)
 
     def do_GET(self) -> None:
-        if self.path.split("?", 1)[0] == "/banners.json":
-            banner_dir = Path(self.directory)
-            files = scan_banner_files(banner_dir)
+        raw_path = urllib.parse.unquote(self.path.split("?", 1)[0])
+        if raw_path == "/banners.json":
+            files = scan_banner_files(self.banner_dir)
             payload = {
                 "campaign": self.campaign,
                 "rotate_seconds": self.rotate_seconds,
@@ -64,7 +68,7 @@ class BannerHandler(http.server.SimpleHTTPRequestHandler):
                     {
                         "id": f"banner_{idx}",
                         "title": f.stem.replace("_", " ").replace("-", " "),
-                        "image_url": f"/{f.name}",
+                        "image_url": f"/{urllib.parse.quote(f.name)}",
                     }
                     for idx, f in enumerate(files)
                 ],
@@ -73,11 +77,34 @@ class BannerHandler(http.server.SimpleHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
+            self.send_header("X-Content-Type-Options", "nosniff")
             self.end_headers()
             self.wfile.write(body)
             return
 
-        super().do_GET()
+        # Serve strictly top-level allow-listed image files inside banner_dir
+        name = raw_path.lstrip("/")
+        if not name or "/" in name or "\\" in name or ".." in name:
+            self.send_error(403, "Forbidden")
+            return
+
+        target = (self.banner_dir / name).resolve()
+        if (
+            target.parent != self.banner_dir
+            or not target.is_file()
+            or target.suffix.lower() not in IMAGE_EXTS
+        ):
+            self.send_error(404, "Not Found")
+            return
+
+        data = target.read_bytes()
+        ctype = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(data)
 
 
 def main() -> int:
@@ -116,7 +143,7 @@ def main() -> int:
 
     handler = functools.partial(
         BannerHandler,
-        directory=str(banner_dir),
+        banner_dir=banner_dir,
         campaign=args.campaign,
         rotate_seconds=args.rotate,
     )

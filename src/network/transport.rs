@@ -62,9 +62,10 @@ impl LanTransport {
     }
 
     pub fn recv_packets(&self) -> Vec<(SocketAddr, NetPacket)> {
+        const MAX_PACKETS_PER_TICK: usize = 128;
         let mut out = Vec::new();
         let mut buf = [0u8; 4096];
-        loop {
+        while out.len() < MAX_PACKETS_PER_TICK {
             match self.game_socket.recv_from(&mut buf) {
                 Ok((len, addr)) => {
                     if let Some(pkt) = decode_packet(&buf[..len]) {
@@ -79,12 +80,13 @@ impl LanTransport {
     }
 
     pub fn recv_beacons(&self) -> Vec<(SocketAddr, DiscoveryBeacon)> {
+        const MAX_BEACONS_PER_TICK: usize = 32;
         let mut out = Vec::new();
         let Some(ref sock) = self.discovery_socket else {
             return out;
         };
         let mut buf = [0u8; 2048];
-        loop {
+        while out.len() < MAX_BEACONS_PER_TICK {
             match sock.recv_from(&mut buf) {
                 Ok((len, addr)) => {
                     if let Some(beacon) = decode_beacon(&buf[..len]) {
