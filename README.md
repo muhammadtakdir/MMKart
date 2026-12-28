@@ -4,6 +4,19 @@
 
 > **[Buku Panduan Lengkap MMKart (Bahasa Indonesia)](docs/PANDUAN_MMKART.md)** — Panduan lengkap penggunaan, kustomisasi pemain & foto wajah, pembuatan lintasan dari OpenStreetMap & foto 360°, foto fasad gedung & dinding samping, pengelolaan iklan/banner sponsor, hingga multiplayer LAN.
 
+## Download / Unduh MMKart
+
+- **[Download Latest Release (Portable & Installer)](https://github.com/muhammadtakdir/MMKart/releases/latest)** | **[All Releases](https://github.com/muhammadtakdir/MMKart/releases)** | **[Latest CI Builds / Artifacts (GitHub Actions)](https://github.com/muhammadtakdir/MMKart/actions)**
+
+| Platform | Portable Version | Installer / Package |
+| :--- | :--- | :--- |
+| **Windows (x64)** | `MMKart-windows-x86_64-portable.zip` *(extract & run `mmkart.exe`)* | `MMKart-windows-x86_64-setup.exe` |
+| **Linux (Ubuntu x64)** | `MMKart-linux-x86_64-portable.tar.gz` | `MMKart-linux-x86_64.deb` (`sudo apt install ./MMKart-linux-x86_64.deb`) |
+| **macOS (Apple Silicon)** | `MMKart-macos-arm64-portable.tar.gz` | — |
+| **Android (`arm64-v8a`)** | — | `MMKart-android-arm64.apk` |
+
+> **Cara mengunduh cepat:** Klik **[Latest Release](https://github.com/muhammadtakdir/MMKart/releases/latest)** di atas (atau bagian **Releases** di sidebar kanan). Jika ingin build pengembangan terbaru (*termasuk `MMKart-Android-APK`*), buka **[Actions](https://github.com/muhammadtakdir/MMKart/actions)** → pilih run yang centang hijau → scroll ke bagian **Artifacts** di paling bawah halaman **Summary**.
+
 ## Features
 
 - **Cross-Platform**: Targets **Windows, Linux (Ubuntu), macOS, and Android** from one Rust codebase.
