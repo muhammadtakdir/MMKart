@@ -1,13 +1,28 @@
+use bevy::pbr::CascadeShadowConfigBuilder;
 use bevy::prelude::*;
 use rand::seq::SliceRandom;
 use rand::Rng;
 
 use crate::kart::{Kart, LocalPlayerKart};
 use crate::state::{RaceEntity, WeatherKind};
-use crate::track::mesh::SolidObstacle;
+use crate::track::mesh::{HotAirBalloon, SolidObstacle};
 use crate::track::osm_import::CustomTrackTheme;
+use crate::track::pbr_assets::PbrAssetStore;
 use crate::track::spline::TrackSpline;
 use crate::track::ActiveTrack;
+
+#[derive(Component, Debug, Clone, Copy)]
+pub struct PuddleRipple {
+    pub phase: f32,
+    pub max_scale: f32,
+}
+
+#[derive(Component, Debug, Clone, Copy)]
+pub struct WaterSplashDroplet {
+    pub velocity: Vec3,
+    pub age: f32,
+    pub max_age: f32,
+}
 
 #[derive(Component)]
 pub struct SkyCloud {
@@ -214,7 +229,7 @@ pub fn apply_weather_lighting(
         ..default()
     });
 
-    commands.spawn((
+    let mut sun = commands.spawn((
         RaceEntity,
         DirectionalLight {
             color: sun_col,
@@ -224,12 +239,64 @@ pub fn apply_weather_lighting(
         },
         Transform::from_xyz(60.0, 120.0, 40.0).looking_at(Vec3::new(80.0, 0.0, 0.0), Vec3::Y),
     ));
+    #[cfg(not(target_os = "android"))]
+    if weather != WeatherKind::Rain {
+        sun.insert(
+            CascadeShadowConfigBuilder {
+                num_cascades: 4,
+                minimum_distance: 0.5,
+                first_cascade_far_bound: 14.0,
+                maximum_distance: 150.0,
+                overlap_proportion: 0.25,
+            }
+            .build(),
+        );
+    }
+    #[cfg(target_os = "android")]
+    let _ = &mut sun;
+}
+
+pub fn weather_distance_fog(theme: CustomTrackTheme, weather: WeatherKind) -> DistanceFog {
+    match weather {
+        WeatherKind::Clear => {
+            let color = match theme {
+                CustomTrackTheme::Meadow => Color::srgba(0.66, 0.82, 0.96, 1.0),
+                CustomTrackTheme::Canyon => Color::srgba(0.84, 0.72, 0.58, 1.0),
+                CustomTrackTheme::CityAsphalt => Color::srgba(0.68, 0.79, 0.92, 1.0),
+            };
+            DistanceFog {
+                color,
+                falloff: FogFalloff::Linear {
+                    start: 92.0,
+                    end: 380.0,
+                },
+                ..default()
+            }
+        }
+        WeatherKind::Rain => DistanceFog {
+            color: Color::srgba(0.18, 0.22, 0.29, 1.0),
+            falloff: FogFalloff::Linear {
+                start: 38.0,
+                end: 190.0,
+            },
+            ..default()
+        },
+        WeatherKind::Snow => DistanceFog {
+            color: Color::srgba(0.76, 0.82, 0.90, 1.0),
+            falloff: FogFalloff::Linear {
+                start: 46.0,
+                end: 230.0,
+            },
+            ..default()
+        },
+    }
 }
 
 pub fn spawn_weather_and_hazards(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
+    pbr: &PbrAssetStore,
     spline: &TrackSpline,
     weather: WeatherKind,
 ) {
@@ -345,18 +412,28 @@ pub fn spawn_weather_and_hazards(
         WeatherKind::Clear => {}
     }
 
-    // 3. Rain Puddles (slippery water patches) + Roadside Streetlamps
+    // 3. Rain Puddles (reflective surface + concentric animated ripples) + Roadside Streetlamps
     if weather == WeatherKind::Rain {
         let puddle_mesh = meshes.add(Cylinder::new(1.0, 0.03));
         let puddle_mat = materials.add(StandardMaterial {
-            base_color: Color::srgba(0.10, 0.24, 0.42, 0.80),
+            base_color: Color::srgba(0.10, 0.24, 0.42, 0.82),
             alpha_mode: AlphaMode::Blend,
-            metallic: 0.78,
-            perceptual_roughness: 0.06,
+            metallic: 0.86,
+            perceptual_roughness: 0.04,
+            clearcoat: 1.0,
+            clearcoat_perceptual_roughness: 0.02,
             ..default()
         });
         let rim_mat = materials.add(StandardMaterial {
             base_color: Color::srgba(0.32, 0.52, 0.72, 0.45),
+            alpha_mode: AlphaMode::Blend,
+            unlit: true,
+            ..default()
+        });
+        let ripple_mesh = meshes.add(Plane3d::default().mesh().size(1.0, 1.0));
+        let ripple_mat = materials.add(StandardMaterial {
+            base_color: Color::srgba(0.86, 0.95, 1.0, 0.72),
+            base_color_texture: Some(pbr.water_ripple.clone()),
             alpha_mode: AlphaMode::Blend,
             unlit: true,
             ..default()
@@ -392,6 +469,18 @@ pub fn spawn_weather_and_hazards(
                         Transform::from_xyz(0.0, 0.008, 0.0)
                             .with_scale(Vec3::new(radius * 0.72, 1.0, radius * 0.84)),
                     ));
+                    for r_idx in 0..2 {
+                        p.spawn((
+                            PuddleRipple {
+                                phase: idx as f32 * 0.37 + r_idx as f32 * 0.5,
+                                max_scale: radius * 1.75,
+                            },
+                            Mesh3d(ripple_mesh.clone()),
+                            MeshMaterial3d(ripple_mat.clone()),
+                            Transform::from_xyz(0.0, 0.024 + r_idx as f32 * 0.003, 0.0)
+                                .with_scale(Vec3::splat(radius)),
+                        ));
+                    }
                 });
         }
 
@@ -600,16 +689,45 @@ pub fn spawn_weather_and_hazards(
     }
 }
 
+#[allow(clippy::type_complexity)]
 pub fn animate_weather_effects(
     time: Res<Time>,
     local_q: Query<&Transform, With<LocalPlayerKart>>,
     mut clouds: Query<
         (&SkyCloud, &mut Transform),
-        (Without<LocalPlayerKart>, Without<WeatherParticle>),
+        (
+            Without<LocalPlayerKart>,
+            Without<WeatherParticle>,
+            Without<PuddleRipple>,
+            Without<HotAirBalloon>,
+        ),
     >,
     mut particles: Query<
         (&WeatherParticle, &mut Transform),
-        (Without<LocalPlayerKart>, Without<SkyCloud>),
+        (
+            Without<LocalPlayerKart>,
+            Without<SkyCloud>,
+            Without<PuddleRipple>,
+            Without<HotAirBalloon>,
+        ),
+    >,
+    mut ripples: Query<
+        (&mut PuddleRipple, &mut Transform),
+        (
+            Without<LocalPlayerKart>,
+            Without<SkyCloud>,
+            Without<WeatherParticle>,
+            Without<HotAirBalloon>,
+        ),
+    >,
+    mut balloons: Query<
+        (&HotAirBalloon, &mut Transform),
+        (
+            Without<LocalPlayerKart>,
+            Without<SkyCloud>,
+            Without<WeatherParticle>,
+            Without<PuddleRipple>,
+        ),
     >,
 ) {
     let dt = time.delta_secs().clamp(0.0, 0.05);
@@ -618,6 +736,18 @@ pub fn animate_weather_effects(
         .single()
         .map(|tf| tf.translation)
         .unwrap_or(Vec3::ZERO);
+
+    for (mut ripple, mut tf) in &mut ripples {
+        ripple.phase = (ripple.phase + dt * 0.85) % 1.0;
+        let sc = (0.35 + ripple.phase * 0.85) * ripple.max_scale;
+        tf.scale = Vec3::new(sc, 1.0, sc);
+    }
+
+    for (balloon, mut tf) in &mut balloons {
+        tf.translation.y = balloon.base_pos.y + (elapsed * 0.75 + balloon.phase).sin() * 2.2;
+        tf.translation.x = balloon.base_pos.x + (elapsed * 0.25 + balloon.phase).cos() * 3.0;
+        tf.rotate_y(dt * 0.14);
+    }
 
     for (cloud, mut tf) in &mut clouds {
         tf.translation.x += cloud.drift_vel.x * dt;
@@ -683,30 +813,128 @@ pub fn advance_chicken_step(
     }
 }
 
+#[allow(clippy::type_complexity)]
 pub fn update_puddles_and_chickens(
+    mut commands: Commands,
     time: Res<Time>,
     active_track: Res<ActiveTrack>,
-    puddles: Query<(&RainPuddle, &Transform), (Without<CrossingChicken>, Without<Kart>)>,
-    mut chickens: Query<(&mut CrossingChicken, &mut Transform), (Without<RainPuddle>, Without<Kart>)>,
-    mut karts: Query<(&mut Kart, &Transform), (Without<RainPuddle>, Without<CrossingChicken>)>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    puddles: Query<
+        (&RainPuddle, &Transform),
+        (
+            Without<CrossingChicken>,
+            Without<Kart>,
+            Without<WaterSplashDroplet>,
+        ),
+    >,
+    mut chickens: Query<
+        (&mut CrossingChicken, &mut Transform),
+        (
+            Without<RainPuddle>,
+            Without<Kart>,
+            Without<WaterSplashDroplet>,
+        ),
+    >,
+    mut karts: Query<
+        (&mut Kart, &Transform),
+        (
+            Without<RainPuddle>,
+            Without<CrossingChicken>,
+            Without<WaterSplashDroplet>,
+        ),
+    >,
+    mut splashes: Query<
+        (Entity, &mut WaterSplashDroplet, &mut Transform),
+        (
+            Without<RainPuddle>,
+            Without<CrossingChicken>,
+            Without<Kart>,
+        ),
+    >,
 ) {
     let dt = time.delta_secs().clamp(0.0, 0.05);
 
-    // 1. Wet road puddle slip check
+    // 0. Animate & expire active water splash spray droplets
+    let mut active_splashes = 0usize;
+    for (ent, mut drop, mut tf) in &mut splashes {
+        drop.age += dt;
+        if drop.age >= drop.max_age {
+            commands.entity(ent).despawn();
+            continue;
+        }
+        active_splashes += 1;
+        drop.velocity.y -= 15.5 * dt;
+        tf.translation += drop.velocity * dt;
+        let shrink = (1.0 - drop.age / drop.max_age).max(0.15);
+        tf.scale = Vec3::splat(shrink);
+    }
+
+    let max_splashes = if cfg!(target_os = "android") { 40usize } else { 90usize };
+    let mut rng = rand::thread_rng();
+    let mut splash_mesh: Option<Handle<Mesh>> = None;
+    let mut splash_mat: Option<Handle<StandardMaterial>> = None;
+
+    // 1. Wet road puddle slip + tire splash spray bursts
     for (puddle, p_tf) in &puddles {
         for (mut kart, k_tf) in &mut karts {
-            if kart.puddle_cooldown > 0.0 || kart.speed.abs() < 8.0 {
+            if kart.speed.abs() < 6.0 {
                 continue;
             }
             let diff = k_tf.translation - p_tf.translation;
             let flat_dist = Vec2::new(diff.x, diff.z).length();
-            if flat_dist < puddle.radius + 0.45 && diff.y.abs() < 2.2 {
-                kart.puddle_cooldown = 1.8;
-                if kart.shield_timer > 0.0 {
-                    kart.shield_timer = 0.0;
-                } else {
-                    kart.spin_timer = kart.spin_timer.max(0.60);
-                    kart.speed *= 0.82;
+            if flat_dist < puddle.radius + 0.55 && diff.y.abs() < 2.2 {
+                // Spawn water splash spray behind rear tires while rolling through puddle
+                if active_splashes < max_splashes {
+                    let mesh_h = splash_mesh
+                        .get_or_insert_with(|| meshes.add(Sphere::new(0.11)))
+                        .clone();
+                    let mat_h = splash_mat
+                        .get_or_insert_with(|| {
+                            materials.add(StandardMaterial {
+                                base_color: Color::srgba(0.84, 0.95, 1.0, 0.84),
+                                alpha_mode: AlphaMode::Blend,
+                                unlit: true,
+                                ..default()
+                            })
+                        })
+                        .clone();
+                    let count = if cfg!(target_os = "android") { 2 } else { 4 };
+                    for _ in 0..count {
+                        if active_splashes >= max_splashes {
+                            break;
+                        }
+                        let side_off = rng.gen_range(-0.95..0.95);
+                        let spawn_pos = k_tf.transform_point(Vec3::new(side_off, 0.22, 0.88));
+                        let spray_vel = k_tf.rotation
+                            * Vec3::new(
+                                side_off * rng.gen_range(2.2..4.4),
+                                rng.gen_range(3.6..6.8),
+                                rng.gen_range(2.5..6.0),
+                            );
+                        commands.spawn((
+                            RaceEntity,
+                            WaterSplashDroplet {
+                                velocity: spray_vel,
+                                age: 0.0,
+                                max_age: rng.gen_range(0.32..0.52),
+                            },
+                            Mesh3d(mesh_h.clone()),
+                            MeshMaterial3d(mat_h.clone()),
+                            Transform::from_translation(spawn_pos),
+                        ));
+                        active_splashes += 1;
+                    }
+                }
+
+                if kart.puddle_cooldown <= 0.0 && kart.speed.abs() >= 8.0 {
+                    kart.puddle_cooldown = 1.8;
+                    if kart.shield_timer > 0.0 {
+                        kart.shield_timer = 0.0;
+                    } else {
+                        kart.spin_timer = kart.spin_timer.max(0.60);
+                        kart.speed *= 0.82;
+                    }
                 }
             }
         }

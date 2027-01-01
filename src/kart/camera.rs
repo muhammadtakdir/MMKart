@@ -1,3 +1,5 @@
+#[cfg(not(target_os = "android"))]
+use bevy::core_pipeline::motion_blur::MotionBlur;
 use bevy::prelude::*;
 
 use crate::character::models::DriverHead;
@@ -24,6 +26,22 @@ pub fn toggle_camera_view_input(
     }
 }
 
+#[cfg(not(target_os = "android"))]
+type RaceCamQuery<'w, 's> = Query<
+    'w,
+    's,
+    (&'static mut Transform, &'static mut Projection, Option<&'static mut MotionBlur>),
+    (With<RaceCamera>, Without<LocalPlayerKart>),
+>;
+
+#[cfg(target_os = "android")]
+type RaceCamQuery<'w, 's> = Query<
+    'w,
+    's,
+    (&'static mut Transform, &'static mut Projection),
+    (With<RaceCamera>, Without<LocalPlayerKart>),
+>;
+
 pub fn update_race_camera(
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
@@ -31,12 +49,17 @@ pub fn update_race_camera(
     controls: Res<ControlSettings>,
     settings: Res<RaceSettings>,
     kart_query: Query<(&Kart, &Transform), With<LocalPlayerKart>>,
-    mut cam_query: Query<(&mut Transform, &mut Projection), (With<RaceCamera>, Without<LocalPlayerKart>)>,
+    mut cam_query: RaceCamQuery,
     mut heads: Query<(&DriverHead, &mut Visibility)>,
 ) {
     let Ok((kart, kart_tf)) = kart_query.single() else {
         return;
     };
+    #[cfg(not(target_os = "android"))]
+    let Ok((mut cam_tf, mut proj, mut motion_blur)) = cam_query.single_mut() else {
+        return;
+    };
+    #[cfg(target_os = "android")]
     let Ok((mut cam_tf, mut proj)) = cam_query.single_mut() else {
         return;
     };
@@ -70,6 +93,19 @@ pub fn update_race_camera(
             boost_fov.to_radians()
         };
         persp.fov = persp.fov + (target_fov - persp.fov) * (8.0 * dt).min(1.0);
+    }
+
+    #[cfg(not(target_os = "android"))]
+    if let Some(ref mut mb) = motion_blur {
+        let speed_ratio = ((kart.speed.abs() - 18.0) / 26.0).clamp(0.0, 1.0);
+        let target_shutter = if look_back {
+            0.0
+        } else if kart.boost_timer > 0.0 {
+            0.62
+        } else {
+            speed_ratio * 0.36
+        };
+        mb.shutter_angle += (target_shutter - mb.shutter_angle) * (8.0 * dt).min(1.0);
     }
 
     match settings.camera_mode {

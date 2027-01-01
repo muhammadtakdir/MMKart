@@ -5,7 +5,8 @@ use bevy::render::view::NoIndirectDrawing;
 use crate::character::custom::CustomHumanConfig;
 use crate::character::face_texture::FaceTextureStore;
 use crate::character::models::spawn_kart_visuals;
-use crate::state::{AppState, PreviewEntity, RaceSettings};
+use crate::state::{AppState, PreviewEntity, RaceSettings, WeatherKind};
+use crate::track::pbr_assets::PbrAssetStore;
 
 #[derive(Component)]
 pub struct PreviewTurntable;
@@ -19,6 +20,7 @@ pub fn setup_preview_stage(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    pbr: Res<PbrAssetStore>,
     mut dirty: ResMut<PreviewDirty>,
     existing: Query<Entity, With<PreviewEntity>>,
 ) {
@@ -50,6 +52,7 @@ pub fn setup_preview_stage(
     commands.spawn((
         PreviewEntity,
         Camera3d::default(),
+        pbr.env_map_for(WeatherKind::Clear),
         Msaa::Off,
         NoIndirectDrawing,
         if cfg!(target_os = "android") {
@@ -103,6 +106,7 @@ pub fn sync_preview_kart(
     settings: Res<RaceSettings>,
     custom: Res<CustomHumanConfig>,
     face_store: Res<FaceTextureStore>,
+    pbr: Res<PbrAssetStore>,
     asset_server: Res<AssetServer>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
@@ -154,6 +158,7 @@ pub fn sync_preview_kart(
                 &mut meshes,
                 &mut materials,
                 &asset_server,
+                Some(&pbr),
                 0,
                 show_char,
                 &custom,

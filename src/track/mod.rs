@@ -1,6 +1,7 @@
 pub mod banners;
 pub mod mesh;
 pub mod osm_import;
+pub mod pbr_assets;
 pub mod preview;
 pub mod spline;
 pub mod weather;
@@ -25,11 +26,17 @@ use crate::track::mesh::{
     BuildingFacadeStore,
 };
 use crate::track::osm_import::CustomTrackStore;
+use crate::track::pbr_assets::{init_pbr_assets, PbrAssetStore};
 use crate::track::preview::{init_track_previews, TrackPreviewStore};
 use crate::track::spline::TrackSpline;
 use crate::track::weather::{
     animate_weather_effects, apply_weather_lighting, spawn_weather_and_hazards,
-    update_puddles_and_chickens,
+    update_puddles_and_chickens, weather_distance_fog,
+};
+#[cfg(not(target_os = "android"))]
+use bevy::core_pipeline::{
+    motion_blur::MotionBlur,
+    prepass::{DepthPrepass, MotionVectorPrepass},
 };
 
 #[derive(Resource, Debug, Clone)]
@@ -68,6 +75,7 @@ impl Plugin for TrackPlugin {
             spline: TrackSpline::for_track(TrackId::MeadowCircuit),
         })
         .insert_resource(CustomTrackStore::load_from_disk())
+        .init_resource::<PbrAssetStore>()
         .init_resource::<SponsorBannerStore>()
         .init_resource::<TrackPreviewStore>()
         .init_resource::<BoostPadAnim>()
@@ -77,6 +85,7 @@ impl Plugin for TrackPlugin {
         .add_systems(
             Startup,
             (
+                init_pbr_assets,
                 init_sponsor_banners,
                 init_track_previews,
                 init_boost_pad_anim,
@@ -116,6 +125,7 @@ fn begin_track_loading(
     mut commands: Commands,
     settings: Res<RaceSettings>,
     custom_tracks: Res<CustomTrackStore>,
+    pbr: Res<PbrAssetStore>,
     mut active_track: ResMut<ActiveTrack>,
     mut active_weather: ResMut<ActiveWeather>,
     mut clear_color: Option<ResMut<ClearColor>>,
@@ -149,10 +159,12 @@ fn begin_track_loading(
     // NoIndirectDrawing + disabled Android tonemapping/dither stabilize low-end mobile GPUs)
     let start_tf = spline.grid_transform(0);
     let cam_pos = start_tf.transform_point(Vec3::new(0.0, 3.2, 7.4));
-    commands.spawn((
+    let mut cam = commands.spawn((
         RaceEntity,
         RaceCamera,
         Camera3d::default(),
+        pbr.env_map_for(active_weather.0),
+        weather_distance_fog(theme, active_weather.0),
         Msaa::Off,
         NoIndirectDrawing,
         if cfg!(target_os = "android") {
@@ -167,6 +179,17 @@ fn begin_track_loading(
         },
         Transform::from_translation(cam_pos).looking_at(start_tf.translation, Vec3::Y),
     ));
+    #[cfg(not(target_os = "android"))]
+    cam.insert((
+        DepthPrepass,
+        MotionVectorPrepass,
+        MotionBlur {
+            shutter_angle: 0.0,
+            samples: 2,
+        },
+    ));
+    #[cfg(target_os = "android")]
+    let _ = &mut cam;
 }
 
 #[derive(SystemParam)]
@@ -178,6 +201,7 @@ struct LoadTrackResources<'w> {
     custom: Res<'w, CustomHumanConfig>,
     face_store: Res<'w, FaceTextureStore>,
     lan: Res<'w, LanSession>,
+    pbr: Res<'w, PbrAssetStore>,
     active_track: Res<'w, ActiveTrack>,
     active_weather: Res<'w, ActiveWeather>,
 }
@@ -207,8 +231,10 @@ fn step_track_loading(
                 &mut commands,
                 &mut meshes,
                 &mut materials,
+                &res.pbr,
                 &res.active_track.spline,
                 theme,
+                res.active_weather.0,
             );
             load_state.stage = 1;
             load_state.progress = 0.28;
@@ -245,6 +271,7 @@ fn step_track_loading(
                 &mut images,
                 &res.active_track.spline,
                 theme,
+                res.active_weather.0,
                 buildings,
                 &mut res.facades,
                 facade_dir.as_deref(),
@@ -254,6 +281,7 @@ fn step_track_loading(
                 &mut commands,
                 &mut meshes,
                 &mut materials,
+                &res.pbr,
                 &res.active_track.spline,
                 res.active_weather.0,
             );
@@ -270,9 +298,12 @@ fn step_track_loading(
                 &res.custom,
                 &res.face_store,
                 &res.lan,
+                &res.pbr,
                 &asset_server,
                 &mut meshes,
                 &mut materials,
+                theme,
+                res.active_weather.0,
                 false,
             );
             load_state.stage = 4;
@@ -301,6 +332,7 @@ struct DirectRaceResources<'w> {
     custom: Res<'w, CustomHumanConfig>,
     face_store: Res<'w, FaceTextureStore>,
     lan: Res<'w, LanSession>,
+    pbr: Res<'w, PbrAssetStore>,
     active_track: ResMut<'w, ActiveTrack>,
     active_weather: ResMut<'w, ActiveWeather>,
 }
@@ -341,7 +373,15 @@ fn ensure_racing_ready_if_direct(
         theme,
         res.active_weather.0,
     );
-    spawn_track_road_and_gantry(&mut commands, &mut meshes, &mut materials, &spline, theme);
+    spawn_track_road_and_gantry(
+        &mut commands,
+        &mut meshes,
+        &mut materials,
+        &res.pbr,
+        &spline,
+        theme,
+        res.active_weather.0,
+    );
     spawn_track_guardrails_and_pads(
         &mut commands,
         &mut meshes,
@@ -365,6 +405,7 @@ fn ensure_racing_ready_if_direct(
         &mut images,
         &spline,
         theme,
+        res.active_weather.0,
         buildings,
         &mut res.facades,
         facade_dir.as_deref(),
@@ -374,6 +415,7 @@ fn ensure_racing_ready_if_direct(
         &mut commands,
         &mut meshes,
         &mut materials,
+        &res.pbr,
         &spline,
         res.active_weather.0,
     );
@@ -384,9 +426,12 @@ fn ensure_racing_ready_if_direct(
         &res.custom,
         &res.face_store,
         &res.lan,
+        &res.pbr,
         &asset_server,
         &mut meshes,
         &mut materials,
+        theme,
+        res.active_weather.0,
         true,
     );
 }

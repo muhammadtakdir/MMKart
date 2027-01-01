@@ -3,6 +3,7 @@ use std::io::Cursor;
 use std::path::{Component, Path, PathBuf};
 
 use bevy::asset::RenderAssetUsages;
+use bevy::pbr::ParallaxMappingMethod;
 use bevy::prelude::*;
 use bevy::render::mesh::{Indices, PrimitiveTopology};
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
@@ -54,7 +55,14 @@ fn decode_bounded_building_image(bytes: &[u8]) -> Option<DynamicImage> {
 use crate::state::{RaceEntity, WeatherKind};
 use crate::track::banners::SponsorBannerStore;
 use crate::track::osm_import::{CustomTrackTheme, TrackBuilding};
+use crate::track::pbr_assets::PbrAssetStore;
 use crate::track::spline::TrackSpline;
+
+#[derive(Component, Debug, Clone, Copy)]
+pub struct HotAirBalloon {
+    pub base_pos: Vec3,
+    pub phase: f32,
+}
 
 const FACADE_W: u32 = 256;
 const FACADE_H: u32 = 256;
@@ -433,35 +441,57 @@ pub fn build_road_and_curb_meshes(spline: &TrackSpline, theme: CustomTrackTheme)
         ),
     };
 
-    // 1. Road ribbon mesh (5 vertices across per sample: -half, -0.35, 0.0, +0.35, +half)
+    // 1. Road ribbon mesh (5 vertices across per sample: -half, -0.32, 0.0, +0.32, +half)
+    // Includes world-meter UVs and explicit tangent vectors for POM / normal mapping.
     let mut r_pos = Vec::new();
     let mut r_norm = Vec::new();
+    let mut r_tangent = Vec::new();
     let mut r_uv = Vec::new();
     let mut r_col = Vec::new();
     let mut r_idx = Vec::new();
 
     for i in 0..=n {
         let s = &spline.samples[i % n];
+        let dist = if i == n { spline.total_length } else { s.s };
         let half = s.road_width * 0.5;
         let is_dash = (i / 2) % 2 == 0;
         let is_start_strip = i < 2 || i >= n - 1;
+        let (road_l, road_c, road_r) = match theme {
+            CustomTrackTheme::Meadow => (
+                [0.24, 0.25, 0.28, 1.0],
+                [0.19, 0.20, 0.23, 1.0],
+                [0.24, 0.25, 0.28, 1.0],
+            ),
+            CustomTrackTheme::Canyon => (
+                [0.32, 0.26, 0.22, 1.0],
+                [0.23, 0.19, 0.17, 1.0],
+                [0.32, 0.26, 0.22, 1.0],
+            ),
+            CustomTrackTheme::CityAsphalt => (
+                [0.25, 0.27, 0.30, 1.0],
+                [0.17, 0.18, 0.21, 1.0],
+                [0.25, 0.27, 0.30, 1.0],
+            ),
+        };
+        let _ = (road_dark, road_edge);
         let center_col = if is_start_strip {
             [0.95, 0.95, 0.95, 1.0]
         } else if is_dash {
             dash_color
         } else {
-            road_dark
+            road_c
         };
 
         let offsets = [-half, -0.32, 0.0, 0.32, half];
-        let cols = [road_edge, road_dark, center_col, road_dark, road_edge];
-        let v_coord = i as f32 * 0.25;
+        let cols = [road_l, road_c, center_col, road_c, road_r];
+        let v_coord = dist / 4.2;
 
         for (k, &lat) in offsets.iter().enumerate() {
             let p = s.pos + s.right * lat + s.up * 0.02;
             r_pos.push([p.x, p.y, p.z]);
             r_norm.push([s.up.x, s.up.y, s.up.z]);
-            r_uv.push([k as f32 / 4.0, v_coord]);
+            r_tangent.push([s.right.x, s.right.y, s.right.z, 1.0]);
+            r_uv.push([lat / 4.2, v_coord]);
             r_col.push(cols[k]);
         }
     }
@@ -485,6 +515,7 @@ pub fn build_road_and_curb_meshes(spline: &TrackSpline, theme: CustomTrackTheme)
     );
     road_mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, r_pos);
     road_mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, r_norm);
+    road_mesh.insert_attribute(Mesh::ATTRIBUTE_TANGENT, r_tangent);
     road_mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, r_uv);
     road_mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, r_col);
     road_mesh.insert_indices(Indices::U32(r_idx));
@@ -604,6 +635,7 @@ pub fn spawn_track_environment(
     materials: &mut Assets<StandardMaterial>,
     images: &mut Assets<Image>,
     anim: &mut BoostPadAnim,
+    pbr: &PbrAssetStore,
     spline: &TrackSpline,
     theme: CustomTrackTheme,
     weather: WeatherKind,
@@ -612,7 +644,7 @@ pub fn spawn_track_environment(
     facade_dir: Option<&str>,
     banner_store: &SponsorBannerStore,
 ) {
-    spawn_track_road_and_gantry(commands, meshes, materials, spline, theme);
+    spawn_track_road_and_gantry(commands, meshes, materials, pbr, spline, theme, weather);
     spawn_track_guardrails_and_pads(commands, meshes, materials, anim, spline, theme, weather);
     spawn_scenery_props(
         commands,
@@ -621,6 +653,7 @@ pub fn spawn_track_environment(
         images,
         spline,
         theme,
+        weather,
         buildings,
         facades,
         facade_dir,
@@ -632,14 +665,33 @@ pub fn spawn_track_road_and_gantry(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
+    pbr: &PbrAssetStore,
     spline: &TrackSpline,
     theme: CustomTrackTheme,
+    weather: WeatherKind,
 ) {
     let (road_mesh, curb_mesh, ground_mesh) = build_road_and_curb_meshes(spline, theme);
 
+    let is_rain = weather == WeatherKind::Rain;
+    let road_mat = materials.add(StandardMaterial {
+        base_color: Color::WHITE,
+        base_color_texture: Some(pbr.asphalt_albedo.clone()),
+        normal_map_texture: Some(pbr.asphalt_normal.clone()),
+        #[cfg(not(target_os = "android"))]
+        depth_map: Some(pbr.asphalt_depth.clone()),
+        #[cfg(not(target_os = "android"))]
+        parallax_depth_scale: 0.032,
+        #[cfg(not(target_os = "android"))]
+        parallax_mapping_method: ParallaxMappingMethod::Occlusion,
+        perceptual_roughness: if is_rain { 0.24 } else { 0.84 },
+        reflectance: if is_rain { 0.86 } else { 0.50 },
+        clearcoat: if is_rain { 0.70 } else { 0.0 },
+        clearcoat_perceptual_roughness: 0.10,
+        ..default()
+    });
     let neutral_mat = materials.add(StandardMaterial {
         base_color: Color::WHITE,
-        perceptual_roughness: 0.88,
+        perceptual_roughness: if is_rain { 0.42 } else { 0.88 },
         ..default()
     });
     let ground_mat = materials.add(StandardMaterial {
@@ -668,7 +720,7 @@ pub fn spawn_track_road_and_gantry(
     commands.spawn((
         RaceEntity,
         Mesh3d(meshes.add(road_mesh)),
-        MeshMaterial3d(neutral_mat.clone()),
+        MeshMaterial3d(road_mat),
     ));
     commands.spawn((
         RaceEntity,
@@ -774,22 +826,31 @@ pub fn spawn_track_guardrails_and_pads(
     weather: WeatherKind,
 ) {
     // Lush wild grass tufts, bushes, and saplings bordering the road instead of wooden posts
+    let leaf_trans = if cfg!(target_os = "android") {
+        0.0
+    } else {
+        0.42
+    };
     let grass_mat_a = materials.add(StandardMaterial {
         base_color: match (theme, weather) {
             (_, WeatherKind::Snow) => Color::srgb(0.42, 0.56, 0.44),
             (CustomTrackTheme::Canyon, _) => Color::srgb(0.44, 0.48, 0.20),
             _ => Color::srgb(0.16, 0.52, 0.18),
         },
-        perceptual_roughness: 0.92,
+        perceptual_roughness: 0.78,
+        diffuse_transmission: leaf_trans,
+        thickness: 0.35,
         ..default()
     });
     let grass_mat_b = materials.add(StandardMaterial {
         base_color: match (theme, weather) {
             (_, WeatherKind::Snow) => Color::srgb(0.86, 0.90, 0.95),
             (CustomTrackTheme::Canyon, _) => Color::srgb(0.56, 0.52, 0.24),
-            _ => Color::srgb(0.24, 0.62, 0.22),
+            _ => Color::srgb(0.30, 0.68, 0.24),
         },
-        perceptual_roughness: 0.90,
+        perceptual_roughness: 0.74,
+        diffuse_transmission: leaf_trans,
+        thickness: 0.35,
         ..default()
     });
     let stem_mat = materials.add(StandardMaterial {
@@ -872,6 +933,64 @@ pub fn spawn_track_guardrails_and_pads(
         }
     }
 
+    // Red/White racing tire-stack barriers along outside of sharp turns
+    let tire_stack_mesh = meshes.add(Cylinder::new(0.48, 0.36));
+    let tire_red_mat = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.88, 0.18, 0.16),
+        perceptual_roughness: 0.65,
+        clearcoat: 0.35,
+        ..default()
+    });
+    let tire_white_mat = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.94, 0.95, 0.97),
+        perceptual_roughness: 0.62,
+        clearcoat: 0.35,
+        ..default()
+    });
+    let n_samples = spline.samples.len();
+    let barrier_step = (n_samples / 95).max(3);
+    for i in (0..n_samples).step_by(barrier_step) {
+        let s_prev = &spline.samples[(i + n_samples - 2) % n_samples];
+        let s_cur = &spline.samples[i];
+        let s_next = &spline.samples[(i + 2) % n_samples];
+        let turn_dot = s_prev.forward.dot(s_next.forward);
+        if turn_dot > 0.968 {
+            continue;
+        }
+        let turn_cross_y = s_prev.forward.cross(s_next.forward).y;
+        let outside_side = if turn_cross_y > 0.0 { 1.0f32 } else { -1.0f32 };
+        let barrier_pos =
+            s_cur.pos + s_cur.right * (outside_side * (s_cur.road_width * 0.5 + 1.85));
+        let proj = spline.project_point(barrier_pos);
+        if proj.lateral.abs() < proj.road_half_width + 1.35 {
+            continue;
+        }
+        commands
+            .spawn((
+                RaceEntity,
+                SolidObstacle::Cylinder {
+                    center: Vec2::new(barrier_pos.x, barrier_pos.z),
+                    radius: 0.56,
+                },
+                Transform::from_translation(barrier_pos),
+                Visibility::Visible,
+            ))
+            .with_children(|t| {
+                for tier in 0..3 {
+                    let mat = if (tier + i) % 2 == 0 {
+                        tire_red_mat.clone()
+                    } else {
+                        tire_white_mat.clone()
+                    };
+                    t.spawn((
+                        Mesh3d(tire_stack_mesh.clone()),
+                        MeshMaterial3d(mat),
+                        Transform::from_xyz(0.0, 0.18 + tier as f32 * 0.35, 0.0),
+                    ));
+                }
+            });
+    }
+
     // Animated >>> Boost Pads at 4 strategic track positions
     let base_mesh = meshes.add(Cuboid::new(3.2, 0.05, 5.4));
     let base_mat = materials.add(StandardMaterial {
@@ -940,25 +1059,52 @@ pub fn spawn_scenery_props(
     images: &mut Assets<Image>,
     spline: &TrackSpline,
     theme: CustomTrackTheme,
+    weather: WeatherKind,
     buildings: &[TrackBuilding],
     facades: &mut BuildingFacadeStore,
     facade_dir: Option<&str>,
     banner_store: &SponsorBannerStore,
 ) {
+    let leaf_trans = if cfg!(target_os = "android") {
+        0.0
+    } else {
+        0.44
+    };
+
+    // Volumetric sunbeam God-Ray material (Clear / Snow daylight)
+    let god_ray_mat = materials.add(StandardMaterial {
+        base_color: Color::srgba(1.0, 0.94, 0.76, 0.13),
+        emissive: LinearRgba::rgb(0.95, 0.85, 0.55),
+        alpha_mode: AlphaMode::Add,
+        unlit: true,
+        double_sided: true,
+        cull_mode: None,
+        ..default()
+    });
+    let god_ray_mesh = meshes.add(Plane3d::default().mesh().size(2.8, 18.0));
+
     match theme {
         CustomTrackTheme::Meadow => {
-            let trunk_mesh = meshes.add(Cylinder::new(0.45, 2.8));
+            let trunk_mesh = meshes.add(Cylinder::new(0.42, 3.1));
+            let branch_mesh = meshes.add(Cylinder::new(0.18, 1.9));
+            let canopy_mesh = meshes.add(Sphere::new(1.75));
             let trunk_mat = materials.add(StandardMaterial {
                 base_color: Color::srgb(0.38, 0.24, 0.14),
+                perceptual_roughness: 0.92,
                 ..default()
             });
-            let crown_mesh = meshes.add(Cone::new(2.4, 5.2));
-            let crown_mat_a = materials.add(StandardMaterial {
-                base_color: Color::srgb(0.14, 0.48, 0.20),
+            let crown_mat_deep = materials.add(StandardMaterial {
+                base_color: Color::srgb(0.14, 0.48, 0.18),
+                perceptual_roughness: 0.72,
+                diffuse_transmission: leaf_trans,
+                thickness: 0.35,
                 ..default()
             });
-            let crown_mat_b = materials.add(StandardMaterial {
-                base_color: Color::srgb(0.18, 0.56, 0.24),
+            let crown_mat_sunlit = materials.add(StandardMaterial {
+                base_color: Color::srgb(0.34, 0.70, 0.22),
+                perceptual_roughness: 0.68,
+                diffuse_transmission: leaf_trans * 1.1,
+                thickness: 0.30,
                 ..default()
             });
 
@@ -968,17 +1114,12 @@ pub fn spawn_scenery_props(
                 let side = if (i / 9) % 2 == 0 { 1.0 } else { -1.0 };
                 let dist_out = s.road_width * 0.5 + 8.5 + ((i * 7) % 9) as f32;
                 let base_pos = s.pos + s.right * (side * dist_out) - Vec3::Y * 0.4;
-                // Ensure prop is not near any other segment of the road
                 let check = spline.project_point(base_pos);
                 if check.lateral.abs() < check.road_half_width + 6.8 {
                     continue;
                 }
                 let scale = 0.85 + ((i % 5) as f32) * 0.14;
-                let crown_mat = if i % 2 == 0 {
-                    crown_mat_a.clone()
-                } else {
-                    crown_mat_b.clone()
-                };
+                let yaw = ((i * 19) as f32) * 0.5;
                 commands
                     .spawn((
                         RaceEntity,
@@ -986,26 +1127,67 @@ pub fn spawn_scenery_props(
                             center: Vec2::new(base_pos.x, base_pos.z),
                             radius: 0.70 * scale,
                         },
-                        Transform::from_translation(base_pos).with_scale(Vec3::splat(scale)),
+                        Transform::from_translation(base_pos)
+                            .with_rotation(Quat::from_rotation_y(yaw))
+                            .with_scale(Vec3::splat(scale)),
                         Visibility::default(),
                     ))
                     .with_children(|p| {
                         p.spawn((
                             Mesh3d(trunk_mesh.clone()),
                             MeshMaterial3d(trunk_mat.clone()),
-                            Transform::from_xyz(0.0, 1.4, 0.0),
+                            Transform::from_xyz(0.0, 1.55, 0.0),
                         ));
                         p.spawn((
-                            Mesh3d(crown_mesh.clone()),
-                            MeshMaterial3d(crown_mat.clone()),
-                            Transform::from_xyz(0.0, 4.4, 0.0),
+                            Mesh3d(branch_mesh.clone()),
+                            MeshMaterial3d(trunk_mat.clone()),
+                            Transform::from_xyz(0.6, 2.7, 0.1)
+                                .with_rotation(Quat::from_rotation_z(-0.55)),
                         ));
                         p.spawn((
-                            Mesh3d(crown_mesh.clone()),
-                            MeshMaterial3d(crown_mat),
-                            Transform::from_xyz(0.0, 6.4, 0.0).with_scale(Vec3::splat(0.75)),
+                            Mesh3d(branch_mesh.clone()),
+                            MeshMaterial3d(trunk_mat.clone()),
+                            Transform::from_xyz(-0.55, 2.6, -0.2)
+                                .with_rotation(Quat::from_rotation_z(0.50)),
+                        ));
+                        p.spawn((
+                            Mesh3d(canopy_mesh.clone()),
+                            MeshMaterial3d(crown_mat_deep.clone()),
+                            Transform::from_xyz(0.0, 4.1, 0.0)
+                                .with_scale(Vec3::new(1.25, 0.92, 1.15)),
+                        ));
+                        p.spawn((
+                            Mesh3d(canopy_mesh.clone()),
+                            MeshMaterial3d(crown_mat_deep.clone()),
+                            Transform::from_xyz(-1.1, 3.8, 0.5)
+                                .with_scale(Vec3::splat(0.85)),
+                        ));
+                        p.spawn((
+                            Mesh3d(canopy_mesh.clone()),
+                            MeshMaterial3d(crown_mat_sunlit.clone()),
+                            Transform::from_xyz(1.0, 4.3, -0.4)
+                                .with_scale(Vec3::splat(0.88)),
+                        ));
+                        p.spawn((
+                            Mesh3d(canopy_mesh.clone()),
+                            MeshMaterial3d(crown_mat_sunlit.clone()),
+                            Transform::from_xyz(0.0, 5.4, 0.0)
+                                .with_scale(Vec3::new(0.95, 0.85, 0.95)),
                         ));
                     });
+
+                if weather == WeatherKind::Clear
+                    && !cfg!(target_os = "android")
+                    && i % (tree_step * 5) == 3
+                {
+                    commands.spawn((
+                        RaceEntity,
+                        Mesh3d(god_ray_mesh.clone()),
+                        MeshMaterial3d(god_ray_mat.clone()),
+                        Transform::from_translation(base_pos + Vec3::new(-side * 3.5, 5.2, 0.0))
+                            .with_rotation(Quat::from_euler(EulerRot::XYZ, 0.82, 0.35, -0.35)),
+                    ));
+                }
             }
         }
         CustomTrackTheme::Canyon => {
@@ -1269,6 +1451,374 @@ pub fn spawn_scenery_props(
             }
         }
     }
+
+    spawn_grandstands(commands, meshes, materials, spline, buildings);
+    spawn_hot_air_balloons(commands, meshes, materials, spline);
+    spawn_scenic_tunnel_and_god_rays(
+        commands,
+        meshes,
+        materials,
+        spline,
+        buildings,
+        weather,
+        &god_ray_mesh,
+        &god_ray_mat,
+    );
+}
+
+fn building_clearance_ok(pos: Vec3, min_dist: f32, buildings: &[TrackBuilding]) -> bool {
+    buildings.iter().all(|b| {
+        let bp = Vec3::new(b.pos[0], pos.y, b.pos[2]);
+        bp.distance(pos) > min_dist + b.size[0].max(b.size[2]) * 0.5
+    })
+}
+
+fn spawn_grandstands(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+    spline: &TrackSpline,
+    buildings: &[TrackBuilding],
+) {
+    let tier_mesh = meshes.add(Cuboid::new(1.0, 1.0, 1.0));
+    let spectator_body = meshes.add(Cuboid::new(0.45, 0.55, 0.35));
+    let spectator_head = meshes.add(Sphere::new(0.20));
+    let stand_mat = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.30, 0.32, 0.36),
+        perceptual_roughness: 0.85,
+        ..default()
+    });
+    let canopy_mat = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.86, 0.22, 0.18),
+        clearcoat: 0.4,
+        ..default()
+    });
+    let spec_mats = [
+        materials.add(StandardMaterial {
+            base_color: Color::srgb(0.95, 0.26, 0.22),
+            ..default()
+        }),
+        materials.add(StandardMaterial {
+            base_color: Color::srgb(0.20, 0.62, 0.96),
+            ..default()
+        }),
+        materials.add(StandardMaterial {
+            base_color: Color::srgb(0.98, 0.80, 0.16),
+            ..default()
+        }),
+        materials.add(StandardMaterial {
+            base_color: Color::srgb(0.24, 0.82, 0.42),
+            ..default()
+        }),
+    ];
+    let skin_mat = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.92, 0.76, 0.62),
+        ..default()
+    });
+
+    for (idx, frac) in [0.025f32, 0.50].iter().enumerate() {
+        let s = spline.sample_at_distance(spline.total_length * *frac);
+        let side = if idx % 2 == 0 { 1.0f32 } else { -1.0f32 };
+        let stand_pos = s.pos + s.right * (side * (s.road_width * 0.5 + 12.5));
+        let proj = spline.project_point(stand_pos);
+        if proj.lateral.abs() < proj.road_half_width + 9.5
+            || !building_clearance_ok(stand_pos, 14.0, buildings)
+        {
+            continue;
+        }
+        let face_to_road = (-s.right * side).normalize_or(Vec3::X);
+        let rot = Quat::from_rotation_y(
+            (-face_to_road.z).atan2(face_to_road.x) - std::f32::consts::FRAC_PI_2,
+        );
+
+        commands
+            .spawn((
+                RaceEntity,
+                SolidObstacle::OrientedBox {
+                    center: Vec2::new(stand_pos.x, stand_pos.z),
+                    half_extents: Vec2::new(10.0, 3.8),
+                    yaw: rot.to_euler(EulerRot::YXZ).0,
+                },
+                Transform::from_translation(stand_pos).with_rotation(rot),
+                Visibility::Visible,
+            ))
+            .with_children(|g| {
+                for row in 0..4 {
+                    let ry = 0.6 + row as f32 * 0.95;
+                    let rz = 1.6 - row as f32 * 1.15;
+                    g.spawn((
+                        Mesh3d(tier_mesh.clone()),
+                        MeshMaterial3d(stand_mat.clone()),
+                        Transform::from_xyz(0.0, ry * 0.5, rz)
+                            .with_scale(Vec3::new(19.0, ry, 1.3)),
+                    ));
+                    for col in 0..8 {
+                        let cx = -7.8 + col as f32 * 2.2 + ((row % 2) as f32 * 0.5);
+                        let smat = spec_mats[(col + row + idx) % spec_mats.len()].clone();
+                        g.spawn((
+                            Mesh3d(spectator_body.clone()),
+                            MeshMaterial3d(smat),
+                            Transform::from_xyz(cx, ry + 0.35, rz),
+                        ));
+                        g.spawn((
+                            Mesh3d(spectator_head.clone()),
+                            MeshMaterial3d(skin_mat.clone()),
+                            Transform::from_xyz(cx, ry + 0.78, rz),
+                        ));
+                    }
+                }
+                g.spawn((
+                    Mesh3d(tier_mesh.clone()),
+                    MeshMaterial3d(canopy_mat.clone()),
+                    Transform::from_xyz(0.0, 6.4, -0.3)
+                        .with_rotation(Quat::from_rotation_x(-0.18))
+                        .with_scale(Vec3::new(20.4, 0.32, 6.8)),
+                ));
+                for px in [-9.2f32, 9.2] {
+                    g.spawn((
+                        Mesh3d(tier_mesh.clone()),
+                        MeshMaterial3d(stand_mat.clone()),
+                        Transform::from_xyz(px, 3.2, -2.4).with_scale(Vec3::new(0.45, 6.4, 0.45)),
+                    ));
+                }
+            });
+    }
+}
+
+fn spawn_hot_air_balloons(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+    spline: &TrackSpline,
+) {
+    let envelope = meshes.add(Sphere::new(4.8));
+    let equator_ring = meshes.add(Cylinder::new(4.95, 1.8));
+    let basket = meshes.add(Cuboid::new(1.8, 1.4, 1.8));
+    let rope = meshes.add(Cylinder::new(0.05, 3.2));
+
+    let palettes = [
+        (Color::srgb(0.95, 0.28, 0.22), Color::srgb(0.98, 0.86, 0.18)),
+        (Color::srgb(0.18, 0.62, 0.96), Color::srgb(0.96, 0.96, 0.98)),
+        (Color::srgb(0.96, 0.56, 0.14), Color::srgb(0.24, 0.82, 0.46)),
+        (Color::srgb(0.68, 0.28, 0.88), Color::srgb(0.98, 0.84, 0.24)),
+    ];
+    let basket_mat = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.54, 0.34, 0.18),
+        perceptual_roughness: 0.9,
+        ..default()
+    });
+    let burner_mat = materials.add(StandardMaterial {
+        base_color: Color::srgb(1.0, 0.78, 0.22),
+        emissive: LinearRgba::rgb(2.5, 1.4, 0.3),
+        unlit: true,
+        ..default()
+    });
+
+    for (idx, frac) in [0.12f32, 0.37, 0.64, 0.89].iter().enumerate() {
+        let samp = spline.sample_at_distance(spline.total_length * *frac);
+        let side = if idx % 2 == 0 { 1.0f32 } else { -1.0f32 };
+        let base_pos = samp.pos + samp.right * (side * 42.0) + Vec3::Y * (32.0 + idx as f32 * 4.5);
+        let (c_a, c_b) = palettes[idx % palettes.len()];
+        let mat_a = materials.add(StandardMaterial {
+            base_color: c_a,
+            perceptual_roughness: 0.45,
+            ..default()
+        });
+        let mat_b = materials.add(StandardMaterial {
+            base_color: c_b,
+            perceptual_roughness: 0.42,
+            ..default()
+        });
+
+        commands
+            .spawn((
+                RaceEntity,
+                HotAirBalloon {
+                    base_pos,
+                    phase: idx as f32 * 1.5,
+                },
+                Transform::from_translation(base_pos),
+                Visibility::Visible,
+            ))
+            .with_children(|b| {
+                b.spawn((
+                    Mesh3d(envelope.clone()),
+                    MeshMaterial3d(mat_a),
+                    Transform::from_xyz(0.0, 4.5, 0.0).with_scale(Vec3::new(1.0, 1.24, 1.0)),
+                ));
+                b.spawn((
+                    Mesh3d(equator_ring.clone()),
+                    MeshMaterial3d(mat_b),
+                    Transform::from_xyz(0.0, 4.4, 0.0),
+                ));
+                b.spawn((
+                    Mesh3d(basket.clone()),
+                    MeshMaterial3d(basket_mat.clone()),
+                    Transform::from_xyz(0.0, -2.6, 0.0),
+                ));
+                b.spawn((
+                    Mesh3d(rope.clone()),
+                    MeshMaterial3d(burner_mat.clone()),
+                    Transform::from_xyz(0.0, -0.8, 0.0).with_scale(Vec3::new(4.0, 0.35, 4.0)),
+                ));
+                for rx in [-0.75f32, 0.75] {
+                    for rz in [-0.75f32, 0.75] {
+                        b.spawn((
+                            Mesh3d(rope.clone()),
+                            MeshMaterial3d(basket_mat.clone()),
+                            Transform::from_xyz(rx, -0.6, rz),
+                        ));
+                    }
+                }
+            });
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn spawn_scenic_tunnel_and_god_rays(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+    spline: &TrackSpline,
+    buildings: &[TrackBuilding],
+    weather: WeatherKind,
+    god_ray_mesh: &Handle<Mesh>,
+    god_ray_mat: &Handle<StandardMaterial>,
+) {
+    let n = spline.samples.len();
+    let window_len = 8usize;
+    let mut best_start: Option<(usize, f32)> = None;
+
+    for i in (n / 5)..((n * 4) / 5) {
+        let mut straightness = 0.0_f32;
+        let mut clear = true;
+        for step in 0..window_len {
+            let s0 = &spline.samples[(i + step) % n];
+            let s1 = &spline.samples[(i + step + 1) % n];
+            straightness += s0.forward.dot(s1.forward);
+            for side in [-1.0f32, 1.0f32] {
+                let wall_p = s0.pos + s0.right * (side * (s0.road_width * 0.5 + 3.8));
+                let proj = spline.project_point(wall_p);
+                if proj.lateral.abs() < proj.road_half_width + 2.0
+                    || !building_clearance_ok(wall_p, 8.0, buildings)
+                {
+                    clear = false;
+                    break;
+                }
+            }
+            if !clear {
+                break;
+            }
+        }
+        if clear && straightness > (window_len as f32 * 0.992) {
+            if best_start.map(|(_, sc)| straightness > sc).unwrap_or(true) {
+                best_start = Some((i, straightness));
+            }
+        }
+    }
+
+    let Some((start_idx, _)) = best_start else {
+        return;
+    };
+
+    let wall_mat = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.28, 0.30, 0.34),
+        perceptual_roughness: 0.90,
+        ..default()
+    });
+    let stripe_mat = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.92, 0.44, 0.14),
+        emissive: LinearRgba::rgb(0.6, 0.25, 0.05),
+        perceptual_roughness: 0.5,
+        ..default()
+    });
+    let lamp_strip_mat = materials.add(StandardMaterial {
+        base_color: Color::srgb(1.0, 0.95, 0.80),
+        emissive: LinearRgba::rgb(4.8, 4.2, 2.8),
+        unlit: true,
+        ..default()
+    });
+
+    let wall_seg_mesh = meshes.add(Cuboid::new(0.85, 5.2, 4.2));
+    let arch_beam_mesh = meshes.add(Cuboid::new(1.0, 0.85, 4.2));
+    let lamp_strip_mesh = meshes.add(Cuboid::new(0.55, 0.20, 2.6));
+    let safety_stripe_mesh = meshes.add(Cuboid::new(0.14, 0.28, 4.2));
+
+    for step in 0..window_len {
+        let s = &spline.samples[(start_idx + step) % n];
+        let half_w = s.road_width * 0.5 + 2.3;
+        let rot = Quat::from_mat3(&Mat3::from_cols(s.right, s.up, -s.forward));
+
+        commands
+            .spawn((
+                RaceEntity,
+                Transform::from_translation(s.pos).with_rotation(rot),
+                Visibility::Visible,
+            ))
+            .with_children(|t| {
+                for side in [-1.0f32, 1.0f32] {
+                    t.spawn((
+                        Mesh3d(wall_seg_mesh.clone()),
+                        MeshMaterial3d(wall_mat.clone()),
+                        Transform::from_xyz(side * half_w, 2.6, 0.0),
+                    ));
+                    t.spawn((
+                        Mesh3d(safety_stripe_mesh.clone()),
+                        MeshMaterial3d(stripe_mat.clone()),
+                        Transform::from_xyz(side * (half_w - 0.45), 1.4, 0.0),
+                    ));
+                    t.spawn((
+                        Mesh3d(arch_beam_mesh.clone()),
+                        MeshMaterial3d(wall_mat.clone()),
+                        Transform::from_xyz(side * (half_w * 0.65), 6.5, 0.0)
+                            .with_rotation(Quat::from_rotation_z(side * 0.46))
+                            .with_scale(Vec3::new(half_w * 0.82, 1.0, 1.0)),
+                    ));
+                }
+                t.spawn((
+                    Mesh3d(arch_beam_mesh.clone()),
+                    MeshMaterial3d(wall_mat.clone()),
+                    Transform::from_xyz(0.0, 7.85, 0.0)
+                        .with_scale(Vec3::new(half_w * 0.85, 1.0, 1.0)),
+                ));
+                t.spawn((
+                    Mesh3d(lamp_strip_mesh.clone()),
+                    MeshMaterial3d(lamp_strip_mat.clone()),
+                    Transform::from_xyz(0.0, 7.30, 0.0),
+                ));
+                if !cfg!(target_os = "android") && (step == 2 || step == 5) {
+                    t.spawn((
+                        PointLight {
+                            color: Color::srgb(1.0, 0.90, 0.72),
+                            intensity: 320_000.0,
+                            range: 24.0,
+                            shadows_enabled: false,
+                            ..default()
+                        },
+                        Transform::from_xyz(0.0, 6.8, 0.0),
+                    ));
+                }
+            });
+    }
+
+    if weather != WeatherKind::Rain {
+        let exit_s = &spline.samples[(start_idx + window_len) % n];
+        let exit_rot = Quat::from_mat3(&Mat3::from_cols(exit_s.right, exit_s.up, -exit_s.forward));
+        for (idx, lat_off) in [-3.4f32, 0.0, 3.6].iter().enumerate() {
+            commands.spawn((
+                RaceEntity,
+                Mesh3d(god_ray_mesh.clone()),
+                MeshMaterial3d(god_ray_mat.clone()),
+                Transform::from_translation(
+                    exit_s.pos
+                        + exit_s.right * *lat_off
+                        + exit_s.up * 4.4
+                        + exit_s.forward * (3.0 + idx as f32 * 1.4),
+                )
+                .with_rotation(exit_rot * Quat::from_euler(EulerRot::XYZ, 0.92, 0.12, -0.18)),
+            ));
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1306,6 +1856,26 @@ mod tests {
         assert_eq!(
             resolve_safe_building_path("assets/buildings/street/front_left.jpg"),
             Some(PathBuf::from("assets/buildings/street/front_left.jpg"))
+        );
+    }
+
+    #[test]
+    fn road_mesh_has_tangents_and_world_scaled_uvs() {
+        let spline = TrackSpline::for_track(crate::state::TrackId::MeadowCircuit);
+        let (road_mesh, _, _) = build_road_and_curb_meshes(&spline, CustomTrackTheme::Meadow);
+        assert!(
+            road_mesh.attribute(Mesh::ATTRIBUTE_TANGENT).is_some(),
+            "road mesh must carry tangent vectors for POM and normal mapping"
+        );
+        let Some(bevy::render::mesh::VertexAttributeValues::Float32x2(uvs)) =
+            road_mesh.attribute(Mesh::ATTRIBUTE_UV_0)
+        else {
+            panic!("road mesh must carry Float32x2 UV_0");
+        };
+        let max_v = uvs.iter().map(|uv| uv[1]).fold(0.0_f32, f32::max);
+        assert!(
+            max_v > 20.0,
+            "road UVs should tile continuously in world meters along track, max_v={max_v}"
         );
     }
 }

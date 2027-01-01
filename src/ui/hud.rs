@@ -294,6 +294,11 @@ pub struct HudItemText;
 pub struct HudDriftFill;
 
 #[derive(Component, Clone, Copy)]
+pub struct HudSpeedStreak {
+    pub phase: f32,
+}
+
+#[derive(Component, Clone, Copy)]
 pub struct HudMinimapRoot {
     pub width: f32,
     pub height: f32,
@@ -370,6 +375,38 @@ fn spawn_hud_ui(
             },
         ))
         .with_children(|root| {
+            // Subtle peripheral speed-streak lines (Skill 11) visible at high velocity / Turbo boost
+            let streak_specs: [(f32, f32, f32, f32); 10] = [
+                (1.5, 14.0, 96.0, 3.0),
+                (1.8, 32.0, 128.0, 2.5),
+                (1.4, 52.0, 110.0, 3.0),
+                (2.0, 74.0, 120.0, 2.5),
+                (1.6, 86.0, 86.0, 2.5),
+                (89.5, 16.0, 108.0, 3.0),
+                (88.0, 38.0, 126.0, 2.5),
+                (90.0, 58.0, 112.0, 3.0),
+                (88.5, 76.0, 122.0, 2.5),
+                (91.0, 88.0, 88.0, 2.5),
+            ];
+            for (idx, (left_pct, top_pct, w_px, h_px)) in streak_specs.into_iter().enumerate() {
+                root.spawn((
+                    HudSpeedStreak {
+                        phase: idx as f32 * 0.7,
+                    },
+                    Pickable::IGNORE,
+                    Node {
+                        position_type: PositionType::Absolute,
+                        left: Val::Percent(left_pct),
+                        top: Val::Percent(top_pct),
+                        width: Val::Px(w_px),
+                        height: Val::Px(h_px),
+                        ..default()
+                    },
+                    BackgroundColor(Color::NONE),
+                    Visibility::Hidden,
+                ));
+            }
+
             // Top bar
             root.spawn(Node {
                 width: Val::Percent(100.0),
@@ -989,6 +1026,7 @@ pub fn cleanup_hud(mut commands: Commands, query: Query<Entity, With<HudRoot>>) 
 }
 
 pub fn update_hud(
+    time: Res<Time>,
     settings: Res<RaceSettings>,
     race_clock: Res<RaceClock>,
     local_q: Query<&Kart, With<LocalPlayerKart>>,
@@ -1039,6 +1077,14 @@ pub fn update_hud(
         ),
     >,
     mut drift_q: Query<&mut Node, With<HudDriftFill>>,
+    mut streaks_q: Query<
+        (&HudSpeedStreak, &mut BackgroundColor, &mut Visibility),
+        (
+            Without<HudDriftFill>,
+            Without<HudMinimapRoot>,
+            Without<MinimapDot>,
+        ),
+    >,
 ) {
     let Ok(kart) = local_q.single() else {
         return;
@@ -1102,6 +1148,31 @@ pub fn update_hud(
             (kart.drift_charge / 1.5 * 100.0).clamp(0.0, 100.0)
         };
         node.width = Val::Percent(pct);
+    }
+
+    let elapsed = time.elapsed_secs();
+    let speed_excess = ((kart.speed.abs() - 25.0) / 19.0).clamp(0.0, 1.0);
+    let boost_on = kart.boost_timer > 0.0;
+    for (streak, mut bg, mut vis) in &mut streaks_q {
+        if boost_on || speed_excess > 0.15 {
+            *vis = Visibility::Visible;
+            let pulse = (elapsed * if boost_on { 22.0 } else { 12.0 } + streak.phase)
+                .sin()
+                * 0.5
+                + 0.5;
+            let alpha = if boost_on {
+                0.16 + pulse * 0.24
+            } else {
+                speed_excess * (0.06 + pulse * 0.12)
+            };
+            bg.0 = if boost_on {
+                Color::srgba(0.65, 0.92, 1.0, alpha)
+            } else {
+                Color::srgba(0.95, 0.97, 1.0, alpha)
+            };
+        } else {
+            *vis = Visibility::Hidden;
+        }
     }
 }
 

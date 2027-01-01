@@ -6,6 +6,7 @@ use bevy::render::mesh::{Indices, PrimitiveTopology};
 
 use crate::character::custom::{Accessory, CustomHumanConfig, HairStyle};
 use crate::state::CharacterId;
+use crate::track::pbr_assets::{mesh_with_tangents, PbrAssetStore};
 
 #[derive(Component)]
 pub struct KartWheel {
@@ -28,6 +29,17 @@ pub struct KartBrakeLight;
 
 #[derive(Component)]
 pub struct KartReverseLight;
+
+#[derive(Component, Debug, Clone, Copy)]
+pub struct ExhaustFlame {
+    pub phase: f32,
+    pub is_core: bool,
+}
+
+#[derive(Component, Debug, Clone, Copy)]
+pub struct HeatHazeShimmer {
+    pub phase: f32,
+}
 
 #[derive(Resource)]
 pub struct KartLightMaterials {
@@ -90,11 +102,13 @@ pub fn build_face_plate_mesh(head_radius: f32) -> Mesh {
     mesh
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn spawn_kart_visuals(
     parent: &mut ChildSpawnerCommands,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
     asset_server: &AssetServer,
+    pbr: Option<&PbrAssetStore>,
     kart_id: u32,
     character: CharacterId,
     custom: &CustomHumanConfig,
@@ -106,72 +120,157 @@ pub fn spawn_kart_visuals(
         character.kart_colors()
     };
 
+    let flake_normal = pbr.map(|p| p.flake_normal.clone());
+    let flake_mr = pbr.map(|p| p.flake_metallic_roughness.clone());
+
     let body_mat = materials.add(StandardMaterial {
         base_color: Color::srgb(body_rgb[0], body_rgb[1], body_rgb[2]),
-        metallic: 0.25,
-        perceptual_roughness: 0.35,
+        metallic: 0.54,
+        perceptual_roughness: 0.24,
+        reflectance: 0.88,
+        clearcoat: if cfg!(target_os = "android") { 0.85 } else { 1.0 },
+        clearcoat_perceptual_roughness: if cfg!(target_os = "android") {
+            0.10
+        } else {
+            0.06
+        },
+        normal_map_texture: flake_normal,
+        metallic_roughness_texture: flake_mr,
         ..default()
     });
     let accent_mat = materials.add(StandardMaterial {
         base_color: Color::srgb(accent_rgb[0], accent_rgb[1], accent_rgb[2]),
-        perceptual_roughness: 0.45,
+        metallic: 0.36,
+        perceptual_roughness: 0.26,
+        clearcoat: 0.85,
+        clearcoat_perceptual_roughness: 0.10,
         ..default()
     });
     let dark_mat = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.11, 0.12, 0.15),
-        perceptual_roughness: 0.75,
+        base_color: Color::srgb(0.10, 0.11, 0.14),
+        perceptual_roughness: 0.72,
+        ..default()
+    });
+    let chrome_mat = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.86, 0.89, 0.94),
+        metallic: 0.96,
+        perceptual_roughness: 0.12,
+        reflectance: 0.95,
         ..default()
     });
     let metal_mat = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.62, 0.65, 0.70),
-        metallic: 0.8,
-        perceptual_roughness: 0.25,
+        base_color: Color::srgb(0.66, 0.70, 0.76),
+        metallic: 0.86,
+        perceptual_roughness: 0.22,
         ..default()
     });
     let tire_mat = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.08, 0.08, 0.09),
+        base_color: Color::srgb(0.07, 0.07, 0.08),
         perceptual_roughness: 0.90,
         ..default()
     });
+    let headlight_mat = materials.add(StandardMaterial {
+        base_color: Color::srgb(1.0, 0.97, 0.88),
+        emissive: LinearRgba::rgb(3.4, 3.2, 2.5),
+        unlit: true,
+        ..default()
+    });
+    let caliper_mat = materials.add(StandardMaterial {
+        base_color: Color::srgb(0.95, 0.18, 0.14),
+        metallic: 0.45,
+        perceptual_roughness: 0.28,
+        clearcoat: 0.9,
+        ..default()
+    });
 
-    // Main chassis floor & nose cone (forward = -Z)
+    // Main sculpted chassis tub & tapered nose cone (forward = -Z)
     parent.spawn((
-        Mesh3d(meshes.add(Cuboid::new(1.18, 0.24, 1.95))),
+        Mesh3d(meshes.add(mesh_with_tangents(Cuboid::new(1.18, 0.22, 1.98)))),
         MeshMaterial3d(body_mat.clone()),
-        Transform::from_xyz(0.0, 0.32, 0.0),
+        Transform::from_xyz(0.0, 0.31, 0.0),
     ));
-    // Sculpted nose cone
+    // Sculpted sloped upper cowl
     parent.spawn((
-        Mesh3d(meshes.add(Cuboid::new(0.82, 0.22, 0.62))),
+        Mesh3d(meshes.add(mesh_with_tangents(Cuboid::new(0.86, 0.14, 0.90)))),
         MeshMaterial3d(body_mat.clone()),
-        Transform::from_xyz(0.0, 0.36, -1.16).with_rotation(Quat::from_rotation_x(0.14)),
+        Transform::from_xyz(0.0, 0.43, -0.78).with_rotation(Quat::from_rotation_x(0.11)),
     ));
-    // Center racing stripe on nose
+    // Tapered front nose & hood scoop
     parent.spawn((
-        Mesh3d(meshes.add(Cuboid::new(0.24, 0.04, 0.85))),
+        Mesh3d(meshes.add(mesh_with_tangents(Cuboid::new(0.76, 0.20, 0.64)))),
+        MeshMaterial3d(body_mat.clone()),
+        Transform::from_xyz(0.0, 0.33, -1.20).with_rotation(Quat::from_rotation_x(0.16)),
+    ));
+    // Front aerodynamic splitter lip
+    parent.spawn((
+        Mesh3d(meshes.add(Cuboid::new(1.46, 0.07, 0.26))),
+        MeshMaterial3d(dark_mat.clone()),
+        Transform::from_xyz(0.0, 0.18, -1.46),
+    ));
+    // Center racing stripe & LED headlight pods on nose
+    parent.spawn((
+        Mesh3d(meshes.add(mesh_with_tangents(Cuboid::new(0.24, 0.04, 0.92)))),
         MeshMaterial3d(accent_mat.clone()),
-        Transform::from_xyz(0.0, 0.48, -0.98).with_rotation(Quat::from_rotation_x(0.14)),
+        Transform::from_xyz(0.0, 0.49, -0.96).with_rotation(Quat::from_rotation_x(0.14)),
     ));
-    // Side pods
     for side in [-1.0f32, 1.0f32] {
+        // Cheek fender fairing & LED headlight housing
         parent.spawn((
-            Mesh3d(meshes.add(Cuboid::new(0.28, 0.26, 1.25))),
-            MeshMaterial3d(accent_mat.clone()),
-            Transform::from_xyz(side * 0.64, 0.34, 0.05),
+            Mesh3d(meshes.add(mesh_with_tangents(Cuboid::new(0.26, 0.18, 0.50)))),
+            MeshMaterial3d(body_mat.clone()),
+            Transform::from_xyz(side * 0.48, 0.34, -1.16)
+                .with_rotation(Quat::from_euler(EulerRot::XYZ, 0.14, side * -0.14, 0.0)),
+        ));
+        parent.spawn((
+            Mesh3d(meshes.add(Cuboid::new(0.17, 0.07, 0.05))),
+            MeshMaterial3d(headlight_mat.clone()),
+            Transform::from_xyz(side * 0.44, 0.34, -1.42)
+                .with_rotation(Quat::from_rotation_y(side * -0.14)),
         ));
     }
-    // Front bumper
+
+    // Sculpted side pods, recessed intake vents & wheel-arch flares
+    for side in [-1.0f32, 1.0f32] {
+        parent.spawn((
+            Mesh3d(meshes.add(mesh_with_tangents(Cuboid::new(0.28, 0.25, 1.24)))),
+            MeshMaterial3d(accent_mat.clone()),
+            Transform::from_xyz(side * 0.65, 0.34, 0.06),
+        ));
+        // Dark side air intake vent scoop
+        parent.spawn((
+            Mesh3d(meshes.add(Cuboid::new(0.10, 0.16, 0.42))),
+            MeshMaterial3d(dark_mat.clone()),
+            Transform::from_xyz(side * 0.76, 0.35, -0.16),
+        ));
+        // Rear fender shoulder aero flare
+        parent.spawn((
+            Mesh3d(meshes.add(mesh_with_tangents(Cuboid::new(0.24, 0.14, 0.56)))),
+            MeshMaterial3d(body_mat.clone()),
+            Transform::from_xyz(side * 0.64, 0.48, 0.68),
+        ));
+    }
+
+    // Front impact bumper
     parent.spawn((
-        Mesh3d(meshes.add(Cuboid::new(1.42, 0.16, 0.16))),
+        Mesh3d(meshes.add(Cuboid::new(1.42, 0.14, 0.14))),
         MeshMaterial3d(dark_mat.clone()),
-        Transform::from_xyz(0.0, 0.25, -1.46),
+        Transform::from_xyz(0.0, 0.26, -1.50),
     ));
-    // Rear engine block + twin exhaust pipes + spoiler + brake/reverse lights
+
+    // Rear engine bay + carbon under-diffuser + twin chrome exhaust pipes + afterburner flames + lights
     parent.spawn((
-        Mesh3d(meshes.add(Cuboid::new(0.86, 0.38, 0.46))),
+        Mesh3d(meshes.add(Cuboid::new(0.88, 0.38, 0.48))),
         MeshMaterial3d(dark_mat.clone()),
-        Transform::from_xyz(0.0, 0.50, 0.88),
+        Transform::from_xyz(0.0, 0.49, 0.88),
     ));
+    for fin_x in [-0.36f32, -0.12, 0.12, 0.36] {
+        parent.spawn((
+            Mesh3d(meshes.add(Cuboid::new(0.04, 0.16, 0.28))),
+            MeshMaterial3d(dark_mat.clone()),
+            Transform::from_xyz(fin_x, 0.23, 1.06),
+        ));
+    }
+
     let tail_housing_mat = materials.add(StandardMaterial {
         base_color: Color::srgb(0.07, 0.08, 0.10),
         ..default()
@@ -186,9 +285,9 @@ pub fn spawn_kart_visuals(
         perceptual_roughness: 0.4,
         ..default()
     });
-    let tail_housing_mesh = meshes.add(Cuboid::new(0.26, 0.15, 0.08));
-    let brake_lamp_mesh = meshes.add(Cuboid::new(0.20, 0.10, 0.06));
-    let reverse_lamp_mesh = meshes.add(Cuboid::new(0.13, 0.09, 0.06));
+    let tail_housing_mesh = meshes.add(Cuboid::new(0.28, 0.14, 0.08));
+    let brake_lamp_mesh = meshes.add(Cuboid::new(0.22, 0.09, 0.06));
+    let reverse_lamp_mesh = meshes.add(Cuboid::new(0.14, 0.08, 0.06));
     for side in [-1.0f32, 1.0f32] {
         // Outer red brake light housing & lens
         parent.spawn((
@@ -210,24 +309,97 @@ pub fn spawn_kart_visuals(
             Transform::from_xyz(side * 0.28, 0.46, 1.09),
         ));
     }
-    for side in [-0.26f32, 0.26f32] {
+
+    // Twin chrome exhaust pipes, inner exhaust bores, afterburner flame cones & heat-haze planes
+    let outer_flame_mat = materials.add(StandardMaterial {
+        base_color: Color::srgba(1.0, 0.46, 0.10, 0.85),
+        emissive: LinearRgba::rgb(7.5, 2.4, 0.35),
+        alpha_mode: AlphaMode::Add,
+        unlit: true,
+        ..default()
+    });
+    let inner_flame_mat = materials.add(StandardMaterial {
+        base_color: Color::srgba(1.0, 0.96, 0.72, 0.95),
+        emissive: LinearRgba::rgb(10.0, 8.2, 4.0),
+        alpha_mode: AlphaMode::Add,
+        unlit: true,
+        ..default()
+    });
+    let haze_mat = materials.add(StandardMaterial {
+        base_color: Color::srgba(1.0, 0.82, 0.58, 0.14),
+        emissive: LinearRgba::rgb(0.45, 0.22, 0.08),
+        alpha_mode: AlphaMode::Blend,
+        unlit: true,
+        double_sided: true,
+        cull_mode: None,
+        ..default()
+    });
+    let flame_cone = meshes.add(Cone::new(0.11, 0.62));
+    let flame_core_cone = meshes.add(Cone::new(0.06, 0.42));
+    let haze_quad = meshes.add(Plane3d::default().mesh().size(0.32, 0.62));
+
+    for (idx, side) in [-0.26f32, 0.26f32].iter().enumerate() {
         parent.spawn((
-            Mesh3d(meshes.add(Cylinder::new(0.08, 0.38))),
-            MeshMaterial3d(metal_mat.clone()),
-            Transform::from_xyz(side, 0.54, 1.18).with_rotation(Quat::from_rotation_x(1.25)),
+            Mesh3d(meshes.add(Cylinder::new(0.085, 0.40))),
+            MeshMaterial3d(chrome_mat.clone()),
+            Transform::from_xyz(*side, 0.54, 1.18).with_rotation(Quat::from_rotation_x(1.30)),
+        ));
+        parent.spawn((
+            Mesh3d(meshes.add(Cylinder::new(0.062, 0.42))),
+            MeshMaterial3d(dark_mat.clone()),
+            Transform::from_xyz(*side, 0.54, 1.19).with_rotation(Quat::from_rotation_x(1.30)),
+        ));
+        parent.spawn((
+            ExhaustFlame {
+                phase: idx as f32 * 1.9,
+                is_core: false,
+            },
+            Mesh3d(flame_cone.clone()),
+            MeshMaterial3d(outer_flame_mat.clone()),
+            Transform::from_xyz(*side, 0.58, 1.56)
+                .with_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)),
+            Visibility::Hidden,
+        ));
+        parent.spawn((
+            ExhaustFlame {
+                phase: idx as f32 * 2.4 + 0.7,
+                is_core: true,
+            },
+            Mesh3d(flame_core_cone.clone()),
+            MeshMaterial3d(inner_flame_mat.clone()),
+            Transform::from_xyz(*side, 0.58, 1.48)
+                .with_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)),
+            Visibility::Hidden,
+        ));
+        parent.spawn((
+            HeatHazeShimmer {
+                phase: idx as f32 * 2.7,
+            },
+            Mesh3d(haze_quad.clone()),
+            MeshMaterial3d(haze_mat.clone()),
+            Transform::from_xyz(*side, 0.60, 2.02),
+            Visibility::Hidden,
         ));
     }
-    // Rear wing
+
+    // Swept aerodynamic rear wing + accent endplates
     parent.spawn((
-        Mesh3d(meshes.add(Cuboid::new(1.36, 0.08, 0.32))),
+        Mesh3d(meshes.add(mesh_with_tangents(Cuboid::new(1.40, 0.075, 0.34)))),
         MeshMaterial3d(body_mat.clone()),
-        Transform::from_xyz(0.0, 0.96, 1.02),
+        Transform::from_xyz(0.0, 0.96, 1.04).with_rotation(Quat::from_rotation_x(-0.10)),
     ));
+    for side in [-0.71f32, 0.71f32] {
+        parent.spawn((
+            Mesh3d(meshes.add(mesh_with_tangents(Cuboid::new(0.05, 0.22, 0.40)))),
+            MeshMaterial3d(accent_mat.clone()),
+            Transform::from_xyz(side, 0.96, 1.04),
+        ));
+    }
     for side in [-0.42f32, 0.42f32] {
         parent.spawn((
-            Mesh3d(meshes.add(Cuboid::new(0.08, 0.34, 0.18))),
+            Mesh3d(meshes.add(Cuboid::new(0.08, 0.36, 0.20))),
             MeshMaterial3d(dark_mat.clone()),
-            Transform::from_xyz(side, 0.78, 0.98),
+            Transform::from_xyz(side, 0.78, 0.98).with_rotation(Quat::from_rotation_x(0.16)),
         ));
     }
     // Bucket seat
@@ -319,10 +491,15 @@ pub fn spawn_kart_visuals(
             }
         });
 
-    // 4 Wheels
+    // 4 Multi-Spoke Alloy Wheels + Red Brake Calipers
     let front_tire = meshes.add(Cylinder::new(0.25, 0.20));
     let rear_tire = meshes.add(Cylinder::new(0.29, 0.26));
-    let hub_mesh = meshes.add(Cylinder::new(0.14, 0.27));
+    let rim_ring_f = meshes.add(Cylinder::new(0.155, 0.215));
+    let rim_ring_r = meshes.add(Cylinder::new(0.175, 0.275));
+    let spoke_f = meshes.add(Cuboid::new(0.225, 0.26, 0.035));
+    let spoke_r = meshes.add(Cuboid::new(0.285, 0.30, 0.042));
+    let center_cap = meshes.add(Cylinder::new(0.06, 0.29));
+    let caliper_mesh = meshes.add(Cuboid::new(0.12, 0.12, 0.14));
     let wheel_spots = [
         (-0.76, 0.25, -0.82, true),
         (0.76, 0.25, -0.82, true),
@@ -337,10 +514,10 @@ pub fn spawn_kart_visuals(
                 Visibility::default(),
             ))
             .with_children(|w| {
-                let tire = if is_front {
-                    front_tire.clone()
+                let (tire, rim, spoke) = if is_front {
+                    (front_tire.clone(), rim_ring_f.clone(), spoke_f.clone())
                 } else {
-                    rear_tire.clone()
+                    (rear_tire.clone(), rim_ring_r.clone(), spoke_r.clone())
                 };
                 w.spawn((
                     Mesh3d(tire),
@@ -348,9 +525,30 @@ pub fn spawn_kart_visuals(
                     Transform::from_rotation(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)),
                 ));
                 w.spawn((
-                    Mesh3d(hub_mesh.clone()),
-                    MeshMaterial3d(metal_mat.clone()),
+                    Mesh3d(rim),
+                    MeshMaterial3d(dark_mat.clone()),
                     Transform::from_rotation(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)),
+                ));
+                // 3 crossed alloy spoke bars (6-spoke racing wheel silhouette)
+                for s_idx in 0..3 {
+                    let ang = s_idx as f32 * (std::f32::consts::PI / 3.0);
+                    w.spawn((
+                        Mesh3d(spoke.clone()),
+                        MeshMaterial3d(chrome_mat.clone()),
+                        Transform::from_rotation(Quat::from_rotation_x(ang)),
+                    ));
+                }
+                w.spawn((
+                    Mesh3d(center_cap.clone()),
+                    MeshMaterial3d(caliper_mat.clone()),
+                    Transform::from_rotation(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)),
+                ));
+                // Brake caliper block
+                let cal_x = if x < 0.0 { 0.05 } else { -0.05 };
+                w.spawn((
+                    Mesh3d(caliper_mesh.clone()),
+                    MeshMaterial3d(caliper_mat.clone()),
+                    Transform::from_xyz(cal_x, 0.09, -0.07),
                 ));
             });
     }

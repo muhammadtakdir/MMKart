@@ -2,7 +2,13 @@ pub mod ai;
 pub mod camera;
 pub mod items;
 pub mod physics;
+pub mod vfx;
 
+#[cfg(not(target_os = "android"))]
+use bevy::core_pipeline::{
+    motion_blur::MotionBlur,
+    prepass::{DepthPrepass, MotionVectorPrepass},
+};
 use bevy::core_pipeline::tonemapping::{DebandDither, Tonemapping};
 use bevy::prelude::*;
 use bevy::render::view::NoIndirectDrawing;
@@ -17,9 +23,13 @@ use crate::kart::items::{
     update_item_boxes_and_pickups,
 };
 use crate::kart::physics::{animate_kart_parts, collect_local_input, step_all_karts};
+use crate::kart::vfx::{init_vfx_assets, update_kart_vfx, VfxSharedAssets};
 use crate::network::LanSession;
-use crate::state::{AppState, CharacterId, RaceEntity, RaceSettings};
+use crate::state::{AppState, CharacterId, RaceEntity, RaceSettings, WeatherKind};
+use crate::track::osm_import::CustomTrackTheme;
+use crate::track::pbr_assets::{init_pbr_assets, PbrAssetStore};
 use crate::track::spline::TrackSpline;
+use crate::track::weather::weather_distance_fog;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ItemKind {
@@ -181,7 +191,11 @@ impl Plugin for KartPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<TouchInputState>()
             .init_resource::<RaceClock>()
-            .add_systems(Startup, init_kart_light_materials)
+            .init_resource::<VfxSharedAssets>()
+            .add_systems(
+                Startup,
+                (init_kart_light_materials, init_vfx_assets.after(init_pbr_assets)),
+            )
             .add_systems(
                 Update,
                 (
@@ -193,6 +207,7 @@ impl Plugin for KartPlugin {
                     handle_item_activation,
                     update_hazards_and_projectiles,
                     animate_kart_parts,
+                    update_kart_vfx,
                     update_race_camera,
                 )
                     .chain()
@@ -231,6 +246,7 @@ pub fn init_kart_light_materials(
     });
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn spawn_race_karts_and_items_for_track(
     commands: &mut Commands,
     settings: &RaceSettings,
@@ -238,9 +254,12 @@ pub fn spawn_race_karts_and_items_for_track(
     custom: &CustomHumanConfig,
     face_store: &FaceTextureStore,
     lan: &LanSession,
+    pbr: &PbrAssetStore,
     asset_server: &AssetServer,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
+    theme: CustomTrackTheme,
+    weather: WeatherKind,
     spawn_camera: bool,
 ) {
     spawn_item_boxes(commands, meshes, materials, spline);
@@ -248,10 +267,12 @@ pub fn spawn_race_karts_and_items_for_track(
     if spawn_camera {
         let start_tf = spline.grid_transform(0);
         let cam_pos = start_tf.transform_point(Vec3::new(0.0, 3.2, 7.4));
-        commands.spawn((
+        let mut cam = commands.spawn((
             RaceEntity,
             RaceCamera,
             Camera3d::default(),
+            pbr.env_map_for(weather),
+            weather_distance_fog(theme, weather),
             Msaa::Off,
             NoIndirectDrawing,
             if cfg!(target_os = "android") {
@@ -266,6 +287,17 @@ pub fn spawn_race_karts_and_items_for_track(
             },
             Transform::from_translation(cam_pos).looking_at(start_tf.translation, Vec3::Y),
         ));
+        #[cfg(not(target_os = "android"))]
+        cam.insert((
+            DepthPrepass,
+            MotionVectorPrepass,
+            MotionBlur {
+                shutter_angle: 0.0,
+                samples: 2,
+            },
+        ));
+        #[cfg(target_os = "android")]
+        let _ = &mut cam;
     }
 
     let mut slot = 0usize;
@@ -315,6 +347,7 @@ pub fn spawn_race_karts_and_items_for_track(
                     meshes,
                     materials,
                     asset_server,
+                    Some(pbr),
                     p.player_id,
                     p.character,
                     &p.custom,
@@ -353,6 +386,7 @@ pub fn spawn_race_karts_and_items_for_track(
                     meshes,
                     materials,
                     asset_server,
+                    Some(pbr),
                     0,
                     settings.selected_character,
                     custom,
@@ -411,6 +445,7 @@ pub fn spawn_race_karts_and_items_for_track(
                     meshes,
                     materials,
                     asset_server,
+                    Some(pbr),
                     kart_id,
                     char_pick,
                     custom,
