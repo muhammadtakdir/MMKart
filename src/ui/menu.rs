@@ -401,7 +401,10 @@ fn spawn_main_menu_ui(
                         );
                     });
 
-                panel.spawn((Node { flex_grow: 1.0, ..default() },));
+                panel.spawn(Node {
+                    height: Val::Px(6.0),
+                    ..default()
+                });
                 spawn_styled_button(
                     panel,
                     tr(lang, "Quit", "Keluar"),
@@ -585,6 +588,9 @@ pub fn setup_character_select(
                     .spawn(Node {
                         justify_content: JustifyContent::SpaceBetween,
                         align_items: AlignItems::Center,
+                        flex_wrap: FlexWrap::Wrap,
+                        row_gap: Val::Px(6.0),
+                        column_gap: Val::Px(6.0),
                         ..default()
                     })
                     .with_children(|hdr| {
@@ -596,12 +602,25 @@ pub fn setup_character_select(
                             },
                             TextColor(TEXT_PRIMARY),
                         ));
-                        spawn_compact_button(
-                            hdr,
-                            tr(lang, "Back (Esc)", "Kembali (Esc)"),
-                            ButtonTone::Primary,
-                            CharSelectBtn::Back,
-                        );
+                        hdr.spawn(Node {
+                            column_gap: Val::Px(6.0),
+                            flex_direction: FlexDirection::Row,
+                            ..default()
+                        })
+                        .with_children(|btns| {
+                            spawn_compact_button(
+                                btns,
+                                tr(lang, "Start Race", "Mulai Balapan"),
+                                ButtonTone::Primary,
+                                CharSelectBtn::StartRace,
+                            );
+                            spawn_compact_button(
+                                btns,
+                                tr(lang, "Back", "Kembali"),
+                                ButtonTone::Secondary,
+                                CharSelectBtn::Back,
+                            );
+                        });
                     });
 
                 // Player name input row
@@ -803,8 +822,10 @@ pub fn setup_character_select(
                 panel
                     .spawn(Node {
                         column_gap: Val::Px(6.0),
+                        row_gap: Val::Px(6.0),
                         align_items: AlignItems::Center,
                         flex_direction: FlexDirection::Row,
+                        flex_wrap: FlexWrap::Wrap,
                         margin: UiRect::top(Val::Px(4.0)),
                         ..default()
                     })
@@ -840,8 +861,10 @@ pub fn setup_character_select(
                 panel
                     .spawn(Node {
                         column_gap: Val::Px(6.0),
+                        row_gap: Val::Px(6.0),
                         align_items: AlignItems::Center,
                         flex_direction: FlexDirection::Row,
+                        flex_wrap: FlexWrap::Wrap,
                         ..default()
                     })
                     .with_children(|row| {
@@ -872,7 +895,10 @@ pub fn setup_character_select(
                         }
                     });
 
-                panel.spawn((Node { flex_grow: 1.0, ..default() },));
+                panel.spawn(Node {
+                    height: Val::Px(6.0),
+                    ..default()
+                });
 
                 spawn_styled_button(
                     panel,

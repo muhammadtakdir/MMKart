@@ -321,7 +321,10 @@ pub fn setup_controls_settings(
                     TextColor(TEXT_MUTED),
                 ));
 
-                panel.spawn((Node { flex_grow: 1.0, ..default() },));
+                panel.spawn(Node {
+                    height: Val::Px(6.0),
+                    ..default()
+                });
                 spawn_compact_button(
                     panel,
                     tr(lang, "Back", "Kembali"),

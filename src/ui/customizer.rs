@@ -250,7 +250,10 @@ pub fn setup_customizer(
                     TextColor(TEXT_MUTED),
                 ));
 
-                panel.spawn((Node { flex_grow: 1.0, ..default() },));
+                panel.spawn(Node {
+                    height: Val::Px(6.0),
+                    ..default()
+                });
                 panel
                     .spawn(Node {
                         column_gap: Val::Px(8.0),

@@ -259,7 +259,7 @@ pub fn spawn_scrollable_panel(
                     scroller
                         .spawn(Node {
                             width: Val::Percent(100.0),
-                            min_height: Val::Percent(100.0),
+                            padding: UiRect::bottom(Val::Px(12.0)),
                             flex_direction: FlexDirection::Column,
                             row_gap: Val::Px(row_gap),
                             flex_shrink: 0.0,
@@ -334,7 +334,7 @@ pub fn spawn_scrollable_panel(
             scroller
                 .spawn(Node {
                     width: Val::Percent(100.0),
-                    min_height: Val::Percent(100.0),
+                    padding: UiRect::bottom(Val::Px(12.0)),
                     flex_direction: FlexDirection::Column,
                     row_gap: Val::Px(row_gap),
                     flex_shrink: 0.0,
@@ -387,7 +387,7 @@ pub fn handle_scrollable_panels(
     }
 
     // Track finger swipe vertically anywhere on screen (including open 3D preview area)
-    if scroll_state.active_touch_id.is_none() {
+    if scroll_state.active_touch_id.is_none() && step_delta.abs() < 0.01 {
         if let Some(t) = touches.iter_just_pressed().next() {
             scroll_state.active_touch_id = Some(t.id());
             scroll_state.last_touch_y = t.position().y;
@@ -398,8 +398,8 @@ pub fn handle_scrollable_panels(
         if let Some(t) = touches.get_pressed(tid) {
             let pos = t.position();
             let dy = pos.y - scroll_state.last_touch_y;
-            scroll_state.last_touch_y = pos.y;
-            if dy.abs() > 0.5 {
+            if dy.abs() > 2.5 {
+                scroll_state.last_touch_y = pos.y;
                 // Finger swiping up (dy < 0) scrolls content downward (offset_y increases)
                 for (mut scroll, computed) in &mut panels {
                     scroll.offset_y = compute_clamped_scroll_y(

@@ -224,9 +224,16 @@ pub fn apply_weather_lighting(
         cc.0 = sky_col;
     }
 
+    let (sun_scale, amb_scale) = if cfg!(target_os = "android") {
+        // Without tonemapping on Android, high PBR lux values clip asphalt/grass to white
+        (0.24, 0.45)
+    } else {
+        (1.0, 1.0)
+    };
+
     commands.insert_resource(AmbientLight {
         color: amb_col,
-        brightness: amb_lux,
+        brightness: amb_lux * amb_scale,
         ..default()
     });
 
@@ -237,7 +244,7 @@ pub fn apply_weather_lighting(
         RaceEntity,
         DirectionalLight {
             color: sun_col,
-            illuminance: sun_lux,
+            illuminance: sun_lux * sun_scale,
             shadows_enabled: shadows,
             ..default()
         },

@@ -40,23 +40,28 @@ impl FromWorld for PbrAssetStore {
 
 impl PbrAssetStore {
     pub fn env_map_for(&self, weather: WeatherKind) -> EnvironmentMapLight {
+        let scale = if cfg!(target_os = "android") {
+            0.22
+        } else {
+            1.0
+        };
         match weather {
             WeatherKind::Clear => EnvironmentMapLight {
                 diffuse_map: self.env_clear_diffuse.clone(),
                 specular_map: self.env_clear_specular.clone(),
-                intensity: 900.0,
+                intensity: 900.0 * scale,
                 ..default()
             },
             WeatherKind::Rain => EnvironmentMapLight {
                 diffuse_map: self.env_rain_diffuse.clone(),
                 specular_map: self.env_rain_specular.clone(),
-                intensity: 520.0,
+                intensity: 520.0 * scale,
                 ..default()
             },
             WeatherKind::Snow => EnvironmentMapLight {
                 diffuse_map: self.env_snow_diffuse.clone(),
                 specular_map: self.env_snow_specular.clone(),
-                intensity: 820.0,
+                intensity: 820.0 * scale,
                 ..default()
             },
         }
@@ -390,8 +395,8 @@ pub fn render_cracked_asphalt_maps(size: u32) -> (Vec<u8>, Vec<u8>, Vec<u8>) {
             let h = heights[idx];
             let crack = crack_mask[idx];
 
-            // Neutral grayscale albedo multiplier (keeps vertex road colors/lane stripes crisp)
-            let lum = ((0.84 + h * 0.18 - crack * 0.44).clamp(0.28, 1.0) * 255.0).round() as u8;
+            // Realistic tarmac grayscale albedo multiplier (avoids white clipping on bright/un-tonemapped displays)
+            let lum = ((0.64 + h * 0.18 - crack * 0.42).clamp(0.22, 0.86) * 255.0).round() as u8;
             albedo.push(lum);
             albedo.push(lum);
             albedo.push(lum);

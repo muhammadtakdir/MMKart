@@ -311,7 +311,10 @@ pub fn setup_lobby(
                     BorderRadius::all(Val::Px(8.0)),
                 ));
 
-                panel.spawn((Node { flex_grow: 1.0, ..default() },));
+                panel.spawn(Node {
+                    height: Val::Px(6.0),
+                    ..default()
+                });
 
                 spawn_styled_button(
                     panel,
