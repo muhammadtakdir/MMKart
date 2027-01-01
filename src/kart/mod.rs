@@ -27,7 +27,7 @@ use crate::kart::vfx::{init_vfx_assets, update_kart_vfx, VfxSharedAssets};
 use crate::network::LanSession;
 use crate::state::{AppState, CharacterId, RaceEntity, RaceSettings, WeatherKind};
 use crate::track::osm_import::CustomTrackTheme;
-use crate::track::pbr_assets::{init_pbr_assets, PbrAssetStore};
+use crate::track::pbr_assets::PbrAssetStore;
 use crate::track::spline::TrackSpline;
 use crate::track::weather::weather_distance_fog;
 
@@ -194,7 +194,7 @@ impl Plugin for KartPlugin {
             .init_resource::<VfxSharedAssets>()
             .add_systems(
                 Startup,
-                (init_kart_light_materials, init_vfx_assets.after(init_pbr_assets)),
+                (init_kart_light_materials, init_vfx_assets),
             )
             .add_systems(
                 Update,

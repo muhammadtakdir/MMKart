@@ -31,23 +31,10 @@ pub struct PbrAssetStore {
     pub env_snow_specular: Handle<Image>,
 }
 
-impl Default for PbrAssetStore {
-    fn default() -> Self {
-        Self {
-            flake_normal: Handle::default(),
-            flake_metallic_roughness: Handle::default(),
-            asphalt_albedo: Handle::default(),
-            asphalt_normal: Handle::default(),
-            asphalt_depth: Handle::default(),
-            smoke_puff: Handle::default(),
-            water_ripple: Handle::default(),
-            env_clear_diffuse: Handle::default(),
-            env_clear_specular: Handle::default(),
-            env_rain_diffuse: Handle::default(),
-            env_rain_specular: Handle::default(),
-            env_snow_diffuse: Handle::default(),
-            env_snow_specular: Handle::default(),
-        }
+impl FromWorld for PbrAssetStore {
+    fn from_world(world: &mut World) -> Self {
+        let mut images = world.resource_mut::<Assets<Image>>();
+        build_pbr_asset_store(&mut images)
     }
 }
 
@@ -76,52 +63,52 @@ impl PbrAssetStore {
     }
 }
 
-pub fn init_pbr_assets(mut images: ResMut<Assets<Image>>, mut store: ResMut<PbrAssetStore>) {
+fn build_pbr_asset_store(images: &mut Assets<Image>) -> PbrAssetStore {
     let (flake_norm_bytes, flake_mr_bytes) = render_metallic_flake_maps(FLAKE_SIZE);
-    store.flake_normal = images.add(make_repeat_image(
+    let flake_normal = images.add(make_repeat_image(
         FLAKE_SIZE,
         flake_norm_bytes,
         TextureFormat::Rgba8Unorm,
     ));
-    store.flake_metallic_roughness = images.add(make_repeat_image(
+    let flake_metallic_roughness = images.add(make_repeat_image(
         FLAKE_SIZE,
         flake_mr_bytes,
         TextureFormat::Rgba8Unorm,
     ));
 
     let (asp_albedo, asp_normal, asp_depth) = render_cracked_asphalt_maps(ASPHALT_SIZE);
-    store.asphalt_albedo = images.add(make_repeat_image(
+    let asphalt_albedo = images.add(make_repeat_image(
         ASPHALT_SIZE,
         asp_albedo,
         TextureFormat::Rgba8UnormSrgb,
     ));
-    store.asphalt_normal = images.add(make_repeat_image(
+    let asphalt_normal = images.add(make_repeat_image(
         ASPHALT_SIZE,
         asp_normal,
         TextureFormat::Rgba8Unorm,
     ));
-    store.asphalt_depth = images.add(make_repeat_image(
+    let asphalt_depth = images.add(make_repeat_image(
         ASPHALT_SIZE,
         asp_depth,
         TextureFormat::Rgba8Unorm,
     ));
 
     let smoke_bytes = render_volumetric_smoke_puff(SMOKE_SIZE);
-    store.smoke_puff = images.add(make_clamp_image(
+    let smoke_puff = images.add(make_clamp_image(
         SMOKE_SIZE,
         smoke_bytes,
         TextureFormat::Rgba8UnormSrgb,
     ));
 
     let ripple_bytes = render_water_ripple_ring(RIPPLE_SIZE);
-    store.water_ripple = images.add(make_clamp_image(
+    let water_ripple = images.add(make_clamp_image(
         RIPPLE_SIZE,
         ripple_bytes,
         TextureFormat::Rgba8UnormSrgb,
     ));
 
     // Clear sunny sky cubemap
-    store.env_clear_diffuse = images.add(build_procedural_sky_cubemap(
+    let env_clear_diffuse = images.add(build_procedural_sky_cubemap(
         ENV_DIFF_SIZE,
         Vec3::new(0.24, 0.56, 0.92),
         Vec3::new(0.76, 0.88, 0.98),
@@ -131,7 +118,7 @@ pub fn init_pbr_assets(mut images: ResMut<Assets<Image>>, mut store: ResMut<PbrA
         1.5,
         true,
     ));
-    store.env_clear_specular = images.add(build_procedural_sky_cubemap(
+    let env_clear_specular = images.add(build_procedural_sky_cubemap(
         ENV_SPEC_SIZE,
         Vec3::new(0.16, 0.48, 0.92),
         Vec3::new(0.78, 0.90, 1.0),
@@ -143,7 +130,7 @@ pub fn init_pbr_assets(mut images: ResMut<Assets<Image>>, mut store: ResMut<PbrA
     ));
 
     // Stormy rain cubemap (dark slate clouds + warm streetlamp bounce glints)
-    store.env_rain_diffuse = images.add(build_procedural_sky_cubemap(
+    let env_rain_diffuse = images.add(build_procedural_sky_cubemap(
         ENV_DIFF_SIZE,
         Vec3::new(0.12, 0.16, 0.24),
         Vec3::new(0.28, 0.34, 0.44),
@@ -153,7 +140,7 @@ pub fn init_pbr_assets(mut images: ResMut<Assets<Image>>, mut store: ResMut<PbrA
         1.5,
         true,
     ));
-    store.env_rain_specular = images.add(build_procedural_sky_cubemap(
+    let env_rain_specular = images.add(build_procedural_sky_cubemap(
         ENV_SPEC_SIZE,
         Vec3::new(0.10, 0.14, 0.22),
         Vec3::new(0.32, 0.40, 0.52),
@@ -165,7 +152,7 @@ pub fn init_pbr_assets(mut images: ResMut<Assets<Image>>, mut store: ResMut<PbrA
     ));
 
     // Crisp winter snow cubemap
-    store.env_snow_diffuse = images.add(build_procedural_sky_cubemap(
+    let env_snow_diffuse = images.add(build_procedural_sky_cubemap(
         ENV_DIFF_SIZE,
         Vec3::new(0.56, 0.68, 0.82),
         Vec3::new(0.84, 0.89, 0.95),
@@ -175,7 +162,7 @@ pub fn init_pbr_assets(mut images: ResMut<Assets<Image>>, mut store: ResMut<PbrA
         2.0,
         true,
     ));
-    store.env_snow_specular = images.add(build_procedural_sky_cubemap(
+    let env_snow_specular = images.add(build_procedural_sky_cubemap(
         ENV_SPEC_SIZE,
         Vec3::new(0.50, 0.64, 0.82),
         Vec3::new(0.88, 0.92, 0.97),
@@ -185,6 +172,22 @@ pub fn init_pbr_assets(mut images: ResMut<Assets<Image>>, mut store: ResMut<PbrA
         18.0,
         false,
     ));
+
+    PbrAssetStore {
+        flake_normal,
+        flake_metallic_roughness,
+        asphalt_albedo,
+        asphalt_normal,
+        asphalt_depth,
+        smoke_puff,
+        water_ripple,
+        env_clear_diffuse,
+        env_clear_specular,
+        env_rain_diffuse,
+        env_rain_specular,
+        env_snow_diffuse,
+        env_snow_specular,
+    }
 }
 
 pub fn mesh_with_tangents(mesh: impl Into<Mesh>) -> Mesh {
@@ -607,5 +610,33 @@ mod tests {
         let ripple = render_water_ripple_ring(32);
         assert_eq!(ripple.len(), 32 * 32 * 4);
         assert_eq!(ripple[3], 0);
+    }
+
+    #[test]
+    fn pbr_store_from_world_populates_valid_cube_env_maps() {
+        let mut world = World::new();
+        world.insert_resource(Assets::<Image>::default());
+        let store = PbrAssetStore::from_world(&mut world);
+        let images = world.resource::<Assets<Image>>();
+
+        for h in [
+            &store.env_clear_diffuse,
+            &store.env_clear_specular,
+            &store.env_rain_diffuse,
+            &store.env_rain_specular,
+            &store.env_snow_diffuse,
+            &store.env_snow_specular,
+        ] {
+            let img = images
+                .get(h)
+                .expect("PbrAssetStore::from_world must insert every cubemap image immediately");
+            assert_eq!(img.texture_descriptor.size.depth_or_array_layers, 6);
+            assert_eq!(
+                img.texture_view_descriptor
+                    .as_ref()
+                    .and_then(|d| d.dimension),
+                Some(TextureViewDimension::Cube)
+            );
+        }
     }
 }

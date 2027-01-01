@@ -26,7 +26,7 @@ use crate::track::mesh::{
     BuildingFacadeStore,
 };
 use crate::track::osm_import::CustomTrackStore;
-use crate::track::pbr_assets::{init_pbr_assets, PbrAssetStore};
+use crate::track::pbr_assets::PbrAssetStore;
 use crate::track::preview::{init_track_previews, TrackPreviewStore};
 use crate::track::spline::TrackSpline;
 use crate::track::weather::{
@@ -85,7 +85,6 @@ impl Plugin for TrackPlugin {
         .add_systems(
             Startup,
             (
-                init_pbr_assets,
                 init_sponsor_banners,
                 init_track_previews,
                 init_boost_pad_anim,
