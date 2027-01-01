@@ -211,6 +211,32 @@ impl Language {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+pub enum GraphicsQuality {
+    #[default]
+    Low,
+    Medium,
+    High,
+}
+
+impl GraphicsQuality {
+    pub fn all() -> &'static [GraphicsQuality] {
+        &[
+            GraphicsQuality::Low,
+            GraphicsQuality::Medium,
+            GraphicsQuality::High,
+        ]
+    }
+
+    pub fn cycle(self) -> Self {
+        match self {
+            GraphicsQuality::Low => GraphicsQuality::Medium,
+            GraphicsQuality::Medium => GraphicsQuality::High,
+            GraphicsQuality::High => GraphicsQuality::Low,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 pub enum WeatherKind {
     #[default]
     Clear,
@@ -242,6 +268,7 @@ pub struct RaceSettings {
     pub touch_steer_right: bool,
     pub camera_mode: CameraMode,
     pub difficulty: DifficultyLevel,
+    pub graphics_quality: GraphicsQuality,
     pub language: Language,
     pub audio_enabled: bool,
     pub show_minimap: bool,
@@ -261,6 +288,7 @@ impl Default for RaceSettings {
             touch_steer_right: false,
             camera_mode: CameraMode::ThirdPerson,
             difficulty: DifficultyLevel::default(),
+            graphics_quality: GraphicsQuality::default(),
             language: Language::default(),
             audio_enabled: true,
             show_minimap: true,

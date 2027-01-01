@@ -1,6 +1,8 @@
 use crate::controls::{ControlAction, GamepadPreset};
 use crate::kart::ItemKind;
-use crate::state::{CameraMode, CharacterId, DifficultyLevel, Language, WeatherKind};
+use crate::state::{
+    CameraMode, CharacterId, DifficultyLevel, GraphicsQuality, Language, WeatherKind,
+};
 
 /// Returns the English or Indonesian string depending on the active language.
 /// All UI strings stay pure ASCII so Bevy's built-in font renders cleanly without missing-glyph boxes.
@@ -16,6 +18,14 @@ pub fn difficulty_label(lang: Language, diff: DifficultyLevel) -> &'static str {
         DifficultyLevel::Beginner => tr(lang, "Beginner", "Pemula"),
         DifficultyLevel::Intermediate => tr(lang, "Intermediate", "Menengah"),
         DifficultyLevel::Expert => tr(lang, "Expert", "Expert"),
+    }
+}
+
+pub fn graphics_quality_label(lang: Language, q: GraphicsQuality) -> &'static str {
+    match q {
+        GraphicsQuality::Low => tr(lang, "Low", "Ringan"),
+        GraphicsQuality::Medium => tr(lang, "Medium", "Sedang"),
+        GraphicsQuality::High => tr(lang, "High", "Tinggi"),
     }
 }
 
@@ -103,6 +113,10 @@ mod tests {
         for lang in [Language::English, Language::Indonesian] {
             for diff in DifficultyLevel::all() {
                 let s = difficulty_label(lang, *diff);
+                assert!(!s.is_empty() && s.is_ascii());
+            }
+            for q in GraphicsQuality::all() {
+                let s = graphics_quality_label(lang, *q);
                 assert!(!s.is_empty() && s.is_ascii());
             }
             for mode in [CameraMode::ThirdPerson, CameraMode::FirstPersonCockpit] {

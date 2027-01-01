@@ -3,7 +3,7 @@ use rand::Rng;
 
 use crate::character::models::{ExhaustFlame, HeatHazeShimmer};
 use crate::kart::{Kart, RaceCamera};
-use crate::state::RaceEntity;
+use crate::state::{GraphicsQuality, RaceEntity, RaceSettings};
 use crate::track::pbr_assets::PbrAssetStore;
 
 #[derive(Component, Debug, Clone, Copy)]
@@ -64,6 +64,7 @@ pub fn smoke_material_stage(age: f32, max_age: f32, stage_count: usize) -> usize
 pub fn update_kart_vfx(
     mut commands: Commands,
     time: Res<Time>,
+    settings: Res<RaceSettings>,
     mut vfx: ResMut<VfxSharedAssets>,
     cam_q: Query<&Transform, (With<RaceCamera>, Without<TireSmokePuff>, Without<Kart>)>,
     karts: Query<(&Kart, &Transform, &Children), (Without<TireSmokePuff>, Without<RaceCamera>)>,
@@ -138,8 +139,11 @@ pub fn update_kart_vfx(
 
     // 2. Spawn fresh volumetric smoke behind rear tires when drifting or hard-braking,
     // and animate twin afterburner exhaust flames + heat haze shimmer
-    let max_puffs = if cfg!(target_os = "android") { 32usize } else { 90usize };
-    let spawn_interval = if cfg!(target_os = "android") { 0.085 } else { 0.045 };
+    let (max_puffs, spawn_interval) = match (cfg!(target_os = "android"), settings.graphics_quality) {
+        (true, _) | (false, GraphicsQuality::Low) => (28usize, 0.080_f32),
+        (false, GraphicsQuality::Medium) => (56usize, 0.055_f32),
+        (false, GraphicsQuality::High) => (90usize, 0.045_f32),
+    };
     vfx.spawn_accum += dt;
     let allow_spawn = if vfx.spawn_accum >= spawn_interval && !vfx.smoke_mats.is_empty() {
         vfx.spawn_accum = 0.0;

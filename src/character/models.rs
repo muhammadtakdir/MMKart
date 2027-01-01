@@ -5,7 +5,7 @@ use bevy::prelude::*;
 use bevy::render::mesh::{Indices, PrimitiveTopology};
 
 use crate::character::custom::{Accessory, CustomHumanConfig, HairStyle};
-use crate::state::CharacterId;
+use crate::state::{CharacterId, GraphicsQuality};
 use crate::track::pbr_assets::{mesh_with_tangents, PbrAssetStore};
 
 #[derive(Component)]
@@ -109,6 +109,7 @@ pub fn spawn_kart_visuals(
     materials: &mut Assets<StandardMaterial>,
     asset_server: &AssetServer,
     pbr: Option<&PbrAssetStore>,
+    quality: GraphicsQuality,
     kart_id: u32,
     character: CharacterId,
     custom: &CustomHumanConfig,
@@ -120,17 +121,26 @@ pub fn spawn_kart_visuals(
         character.kart_colors()
     };
 
-    let flake_normal = pbr.map(|p| p.flake_normal.clone());
-    let flake_mr = pbr.map(|p| p.flake_metallic_roughness.clone());
+    let use_flake_maps = quality != GraphicsQuality::Low;
+    let flake_normal = if use_flake_maps {
+        pbr.map(|p| p.flake_normal.clone())
+    } else {
+        None
+    };
+    let flake_mr = if use_flake_maps {
+        pbr.map(|p| p.flake_metallic_roughness.clone())
+    } else {
+        None
+    };
 
     let body_mat = materials.add(StandardMaterial {
         base_color: Color::srgb(body_rgb[0], body_rgb[1], body_rgb[2]),
         metallic: 0.54,
         perceptual_roughness: 0.24,
         reflectance: 0.88,
-        clearcoat: if cfg!(target_os = "android") { 0.85 } else { 1.0 },
-        clearcoat_perceptual_roughness: if cfg!(target_os = "android") {
-            0.10
+        clearcoat: if quality == GraphicsQuality::Low { 0.72 } else { 1.0 },
+        clearcoat_perceptual_roughness: if quality == GraphicsQuality::Low {
+            0.12
         } else {
             0.06
         },
@@ -142,7 +152,7 @@ pub fn spawn_kart_visuals(
         base_color: Color::srgb(accent_rgb[0], accent_rgb[1], accent_rgb[2]),
         metallic: 0.36,
         perceptual_roughness: 0.26,
-        clearcoat: 0.85,
+        clearcoat: if quality == GraphicsQuality::Low { 0.65 } else { 0.85 },
         clearcoat_perceptual_roughness: 0.10,
         ..default()
     });
@@ -524,32 +534,53 @@ pub fn spawn_kart_visuals(
                     MeshMaterial3d(tire_mat.clone()),
                     Transform::from_rotation(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)),
                 ));
-                w.spawn((
-                    Mesh3d(rim),
-                    MeshMaterial3d(dark_mat.clone()),
-                    Transform::from_rotation(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)),
-                ));
-                // 3 crossed alloy spoke bars (6-spoke racing wheel silhouette)
-                for s_idx in 0..3 {
-                    let ang = s_idx as f32 * (std::f32::consts::PI / 3.0);
+                if quality == GraphicsQuality::Low {
                     w.spawn((
-                        Mesh3d(spoke.clone()),
+                        Mesh3d(rim),
                         MeshMaterial3d(chrome_mat.clone()),
-                        Transform::from_rotation(Quat::from_rotation_x(ang)),
+                        Transform::from_rotation(Quat::from_rotation_z(
+                            std::f32::consts::FRAC_PI_2,
+                        )),
+                    ));
+                    w.spawn((
+                        Mesh3d(center_cap.clone()),
+                        MeshMaterial3d(caliper_mat.clone()),
+                        Transform::from_rotation(Quat::from_rotation_z(
+                            std::f32::consts::FRAC_PI_2,
+                        )),
+                    ));
+                } else {
+                    w.spawn((
+                        Mesh3d(rim),
+                        MeshMaterial3d(dark_mat.clone()),
+                        Transform::from_rotation(Quat::from_rotation_z(
+                            std::f32::consts::FRAC_PI_2,
+                        )),
+                    ));
+                    // 3 crossed alloy spoke bars (6-spoke racing wheel silhouette)
+                    for s_idx in 0..3 {
+                        let ang = s_idx as f32 * (std::f32::consts::PI / 3.0);
+                        w.spawn((
+                            Mesh3d(spoke.clone()),
+                            MeshMaterial3d(chrome_mat.clone()),
+                            Transform::from_rotation(Quat::from_rotation_x(ang)),
+                        ));
+                    }
+                    w.spawn((
+                        Mesh3d(center_cap.clone()),
+                        MeshMaterial3d(caliper_mat.clone()),
+                        Transform::from_rotation(Quat::from_rotation_z(
+                            std::f32::consts::FRAC_PI_2,
+                        )),
+                    ));
+                    // Brake caliper block
+                    let cal_x = if x < 0.0 { 0.05 } else { -0.05 };
+                    w.spawn((
+                        Mesh3d(caliper_mesh.clone()),
+                        MeshMaterial3d(caliper_mat.clone()),
+                        Transform::from_xyz(cal_x, 0.09, -0.07),
                     ));
                 }
-                w.spawn((
-                    Mesh3d(center_cap.clone()),
-                    MeshMaterial3d(caliper_mat.clone()),
-                    Transform::from_rotation(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)),
-                ));
-                // Brake caliper block
-                let cal_x = if x < 0.0 { 0.05 } else { -0.05 };
-                w.spawn((
-                    Mesh3d(caliper_mesh.clone()),
-                    MeshMaterial3d(caliper_mat.clone()),
-                    Transform::from_xyz(cal_x, 0.09, -0.07),
-                ));
             });
     }
 

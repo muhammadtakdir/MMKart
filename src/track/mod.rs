@@ -15,7 +15,7 @@ use crate::character::custom::CustomHumanConfig;
 use crate::character::face_texture::FaceTextureStore;
 use crate::kart::{spawn_race_karts_and_items_for_track, RaceCamera, RaceClock, TouchInputState};
 use crate::network::LanSession;
-use crate::state::{ActiveWeather, AppState, RaceEntity, RaceSettings, TrackId, WeatherKind};
+use crate::state::{ActiveWeather, AppState, GraphicsQuality, RaceEntity, RaceSettings, TrackId, WeatherKind};
 use crate::track::banners::{
     init_sponsor_banners, poll_network_banners_and_rotate, spawn_track_billboards,
     sync_billboard_materials, SponsorBannerStore,
@@ -152,6 +152,7 @@ fn begin_track_loading(
         clear_color.as_deref_mut(),
         theme,
         active_weather.0,
+        settings.graphics_quality,
     );
 
     // Spawn RaceCamera (Msaa::Off avoids DX12 ResolveSubresource #1422;
@@ -179,14 +180,16 @@ fn begin_track_loading(
         Transform::from_translation(cam_pos).looking_at(start_tf.translation, Vec3::Y),
     ));
     #[cfg(not(target_os = "android"))]
-    cam.insert((
-        DepthPrepass,
-        MotionVectorPrepass,
-        MotionBlur {
-            shutter_angle: 0.0,
-            samples: 2,
-        },
-    ));
+    if settings.graphics_quality == GraphicsQuality::High {
+        cam.insert((
+            DepthPrepass,
+            MotionVectorPrepass,
+            MotionBlur {
+                shutter_angle: 0.0,
+                samples: 2,
+            },
+        ));
+    }
     #[cfg(target_os = "android")]
     let _ = &mut cam;
 }
@@ -234,6 +237,7 @@ fn step_track_loading(
                 &res.active_track.spline,
                 theme,
                 res.active_weather.0,
+                res.settings.graphics_quality,
             );
             load_state.stage = 1;
             load_state.progress = 0.28;
@@ -249,6 +253,7 @@ fn step_track_loading(
                 &res.active_track.spline,
                 theme,
                 res.active_weather.0,
+                res.settings.graphics_quality,
             );
             spawn_track_billboards(
                 &mut commands,
@@ -271,6 +276,7 @@ fn step_track_loading(
                 &res.active_track.spline,
                 theme,
                 res.active_weather.0,
+                res.settings.graphics_quality,
                 buildings,
                 &mut res.facades,
                 facade_dir.as_deref(),
@@ -283,6 +289,7 @@ fn step_track_loading(
                 &res.pbr,
                 &res.active_track.spline,
                 res.active_weather.0,
+                res.settings.graphics_quality,
             );
             load_state.stage = 3;
             load_state.progress = 0.76;
@@ -371,6 +378,7 @@ fn ensure_racing_ready_if_direct(
         clear_color.as_deref_mut(),
         theme,
         res.active_weather.0,
+        res.settings.graphics_quality,
     );
     spawn_track_road_and_gantry(
         &mut commands,
@@ -380,6 +388,7 @@ fn ensure_racing_ready_if_direct(
         &spline,
         theme,
         res.active_weather.0,
+        res.settings.graphics_quality,
     );
     spawn_track_guardrails_and_pads(
         &mut commands,
@@ -389,6 +398,7 @@ fn ensure_racing_ready_if_direct(
         &spline,
         theme,
         res.active_weather.0,
+        res.settings.graphics_quality,
     );
     spawn_track_billboards(
         &mut commands,
@@ -405,6 +415,7 @@ fn ensure_racing_ready_if_direct(
         &spline,
         theme,
         res.active_weather.0,
+        res.settings.graphics_quality,
         buildings,
         &mut res.facades,
         facade_dir.as_deref(),
@@ -417,6 +428,7 @@ fn ensure_racing_ready_if_direct(
         &res.pbr,
         &spline,
         res.active_weather.0,
+        res.settings.graphics_quality,
     );
     spawn_race_karts_and_items_for_track(
         &mut commands,

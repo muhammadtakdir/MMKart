@@ -6,7 +6,9 @@ use crate::character::custom::CustomHumanConfig;
 use crate::character::face_texture::FaceTextureStore;
 use crate::config::save_profile;
 use crate::controls::ControlSettings;
-use crate::i18n::{camera_label, character_desc, difficulty_label, tr};
+use crate::i18n::{
+    camera_label, character_desc, difficulty_label, graphics_quality_label, tr,
+};
 use crate::network::LanSession;
 use crate::state::{
     AppState, BannerReturnState, CharacterId, ControlsReturnState, DifficultyLevel, MenuEntity,
@@ -31,6 +33,7 @@ pub enum MainMenuBtn {
     ToggleTouch,
     ToggleTouchSide,
     ToggleCockpitDefault,
+    ToggleGraphicsQuality,
     ToggleAudio,
     ToggleLanguage,
     Quit,
@@ -267,11 +270,13 @@ fn spawn_main_menu_ui(
                         ));
                         card.spawn((
                             Text::new(format!(
-                                "{}  |  {} {}  |  {}",
+                                "{}  |  {} {}  |  {}  |  {}: {}",
                                 camera_label(lang, settings.camera_mode),
                                 settings.total_laps,
                                 tr(lang, "Laps", "Putaran"),
-                                difficulty_label(lang, settings.difficulty)
+                                difficulty_label(lang, settings.difficulty),
+                                tr(lang, "Graphics", "Grafis"),
+                                graphics_quality_label(lang, settings.graphics_quality)
                             )),
                             TextFont {
                                 font_size: 11.5,
@@ -363,6 +368,16 @@ fn spawn_main_menu_ui(
                             },
                             ButtonTone::Secondary,
                             MainMenuBtn::ToggleTouchSide,
+                        );
+                        spawn_compact_button(
+                            row,
+                            &format!(
+                                "{}: {}",
+                                tr(lang, "Graphics", "Grafis"),
+                                graphics_quality_label(lang, settings.graphics_quality)
+                            ),
+                            ButtonTone::Secondary,
+                            MainMenuBtn::ToggleGraphicsQuality,
                         );
                         spawn_compact_button(
                             row,
@@ -465,6 +480,11 @@ pub fn handle_main_menu_actions(
                         );
                     }
                 }
+            }
+            MainMenuBtn::ToggleGraphicsQuality => {
+                settings.graphics_quality = settings.graphics_quality.cycle();
+                save_profile(&settings, &custom, &controls);
+                rebuild_menu = true;
             }
             MainMenuBtn::ToggleTouch => {
                 settings.touch_controls = !settings.touch_controls;

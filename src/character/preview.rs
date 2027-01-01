@@ -5,7 +5,7 @@ use bevy::render::view::NoIndirectDrawing;
 use crate::character::custom::CustomHumanConfig;
 use crate::character::face_texture::FaceTextureStore;
 use crate::character::models::spawn_kart_visuals;
-use crate::state::{AppState, PreviewEntity, RaceSettings, WeatherKind};
+use crate::state::{AppState, GraphicsQuality, PreviewEntity, RaceSettings, WeatherKind};
 use crate::track::pbr_assets::PbrAssetStore;
 
 #[derive(Component)]
@@ -21,6 +21,7 @@ pub fn setup_preview_stage(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     pbr: Res<PbrAssetStore>,
+    settings: Res<RaceSettings>,
     mut dirty: ResMut<PreviewDirty>,
     existing: Query<Entity, With<PreviewEntity>>,
 ) {
@@ -40,7 +41,8 @@ pub fn setup_preview_stage(
         DirectionalLight {
             color: Color::srgb(1.0, 0.96, 0.90),
             illuminance: 11_000.0,
-            shadows_enabled: !cfg!(target_os = "android"),
+            shadows_enabled: !cfg!(target_os = "android")
+                && settings.graphics_quality != GraphicsQuality::Low,
             ..default()
         },
         Transform::from_xyz(4.0, 7.0, -5.0).looking_at(Vec3::ZERO, Vec3::Y),
@@ -159,6 +161,7 @@ pub fn sync_preview_kart(
                 &mut materials,
                 &asset_server,
                 Some(&pbr),
+                settings.graphics_quality,
                 0,
                 show_char,
                 &custom,

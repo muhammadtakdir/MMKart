@@ -25,7 +25,7 @@ use crate::kart::items::{
 use crate::kart::physics::{animate_kart_parts, collect_local_input, step_all_karts};
 use crate::kart::vfx::{init_vfx_assets, update_kart_vfx, VfxSharedAssets};
 use crate::network::LanSession;
-use crate::state::{AppState, CharacterId, RaceEntity, RaceSettings, WeatherKind};
+use crate::state::{AppState, CharacterId, GraphicsQuality, RaceEntity, RaceSettings, WeatherKind};
 use crate::track::osm_import::CustomTrackTheme;
 use crate::track::pbr_assets::PbrAssetStore;
 use crate::track::spline::TrackSpline;
@@ -288,14 +288,16 @@ pub fn spawn_race_karts_and_items_for_track(
             Transform::from_translation(cam_pos).looking_at(start_tf.translation, Vec3::Y),
         ));
         #[cfg(not(target_os = "android"))]
-        cam.insert((
-            DepthPrepass,
-            MotionVectorPrepass,
-            MotionBlur {
-                shutter_angle: 0.0,
-                samples: 2,
-            },
-        ));
+        if settings.graphics_quality == GraphicsQuality::High {
+            cam.insert((
+                DepthPrepass,
+                MotionVectorPrepass,
+                MotionBlur {
+                    shutter_angle: 0.0,
+                    samples: 2,
+                },
+            ));
+        }
         #[cfg(target_os = "android")]
         let _ = &mut cam;
     }
@@ -348,6 +350,7 @@ pub fn spawn_race_karts_and_items_for_track(
                     materials,
                     asset_server,
                     Some(pbr),
+                    settings.graphics_quality,
                     p.player_id,
                     p.character,
                     &p.custom,
@@ -387,6 +390,7 @@ pub fn spawn_race_karts_and_items_for_track(
                     materials,
                     asset_server,
                     Some(pbr),
+                    settings.graphics_quality,
                     0,
                     settings.selected_character,
                     custom,
@@ -446,6 +450,7 @@ pub fn spawn_race_karts_and_items_for_track(
                     materials,
                     asset_server,
                     Some(pbr),
+                    settings.graphics_quality,
                     kart_id,
                     char_pick,
                     custom,

@@ -4,7 +4,7 @@ use rand::seq::SliceRandom;
 use rand::Rng;
 
 use crate::kart::{Kart, LocalPlayerKart};
-use crate::state::{RaceEntity, WeatherKind};
+use crate::state::{GraphicsQuality, RaceEntity, RaceSettings, WeatherKind};
 use crate::track::mesh::{HotAirBalloon, SolidObstacle};
 use crate::track::osm_import::CustomTrackTheme;
 use crate::track::pbr_assets::PbrAssetStore;
@@ -178,6 +178,7 @@ pub fn apply_weather_lighting(
     clear_color: Option<&mut ClearColor>,
     theme: CustomTrackTheme,
     weather: WeatherKind,
+    quality: GraphicsQuality,
 ) {
     let (sky_col, sun_col, sun_lux, amb_col, amb_lux) = match weather {
         WeatherKind::Clear => match theme {
@@ -229,20 +230,23 @@ pub fn apply_weather_lighting(
         ..default()
     });
 
+    let shadows = !cfg!(target_os = "android")
+        && weather != WeatherKind::Rain
+        && quality != GraphicsQuality::Low;
     let mut sun = commands.spawn((
         RaceEntity,
         DirectionalLight {
             color: sun_col,
             illuminance: sun_lux,
-            shadows_enabled: !cfg!(target_os = "android") && weather != WeatherKind::Rain,
+            shadows_enabled: shadows,
             ..default()
         },
         Transform::from_xyz(60.0, 120.0, 40.0).looking_at(Vec3::new(80.0, 0.0, 0.0), Vec3::Y),
     ));
     #[cfg(not(target_os = "android"))]
-    if weather != WeatherKind::Rain {
-        sun.insert(
-            CascadeShadowConfigBuilder {
+    if shadows {
+        let csm = match quality {
+            GraphicsQuality::High => CascadeShadowConfigBuilder {
                 num_cascades: 4,
                 minimum_distance: 0.5,
                 first_cascade_far_bound: 14.0,
@@ -250,7 +254,17 @@ pub fn apply_weather_lighting(
                 overlap_proportion: 0.25,
             }
             .build(),
-        );
+            GraphicsQuality::Medium => CascadeShadowConfigBuilder {
+                num_cascades: 2,
+                minimum_distance: 0.5,
+                first_cascade_far_bound: 18.0,
+                maximum_distance: 95.0,
+                overlap_proportion: 0.2,
+            }
+            .build(),
+            GraphicsQuality::Low => unreachable!(),
+        };
+        sun.insert(csm);
     }
     #[cfg(target_os = "android")]
     let _ = &mut sun;
@@ -299,15 +313,21 @@ pub fn spawn_weather_and_hazards(
     pbr: &PbrAssetStore,
     spline: &TrackSpline,
     weather: WeatherKind,
+    quality: GraphicsQuality,
 ) {
     let mut rng = rand::thread_rng();
     let start_pos = spline.sample_at_distance(0.0).pos;
 
     // 1. Sky Clouds (thin translucent wisps on Clear; dark storm clouds on Rain; overcast on Snow)
-    let (cloud_count, cloud_color, min_y, max_y, thickness) = match weather {
+    let (base_clouds, cloud_color, min_y, max_y, thickness) = match weather {
         WeatherKind::Clear => (16usize, Color::srgba(1.0, 1.0, 1.0, 0.44), 36.0f32, 58.0f32, 0.95f32),
         WeatherKind::Rain => (20usize, Color::srgba(0.16, 0.19, 0.25, 0.90), 24.0f32, 38.0f32, 2.8f32),
         WeatherKind::Snow => (16usize, Color::srgba(0.85, 0.89, 0.94, 0.74), 30.0f32, 46.0f32, 1.9f32),
+    };
+    let cloud_count = match quality {
+        GraphicsQuality::Low => (base_clouds / 2).max(8),
+        GraphicsQuality::Medium => ((base_clouds * 3) / 4).max(10),
+        GraphicsQuality::High => base_clouds,
     };
     let cloud_mat = materials.add(StandardMaterial {
         base_color: cloud_color,
@@ -352,8 +372,12 @@ pub fn spawn_weather_and_hazards(
             });
     }
 
-    // 2. Precipitation particles (Raindrops / Snowflakes) - lighter count on mobile
-    let precip_count = if cfg!(target_os = "android") { 55 } else { 110 };
+    // 2. Precipitation particles (Raindrops / Snowflakes) - scaled cleanly by GraphicsQuality
+    let precip_count = match (cfg!(target_os = "android"), quality) {
+        (true, _) | (false, GraphicsQuality::Low) => 48,
+        (false, GraphicsQuality::Medium) => 75,
+        (false, GraphicsQuality::High) => 110,
+    };
     match weather {
         WeatherKind::Rain => {
             let rain_mesh = meshes.add(Cuboid::new(0.038, 1.15, 0.038));
@@ -539,7 +563,14 @@ pub fn spawn_weather_and_hazards(
                         MeshMaterial3d(bulb_mat.clone()),
                         Transform::from_xyz(2.05, 5.62, 0.0),
                     ));
-                    if !cfg!(target_os = "android") || idx % 2 == 0 {
+                    let light_step = if cfg!(target_os = "android") || quality == GraphicsQuality::Low {
+                        3
+                    } else if quality == GraphicsQuality::Medium {
+                        2
+                    } else {
+                        1
+                    };
+                    if idx % light_step == 0 {
                         p.spawn((
                             PointLight {
                                 color: Color::srgb(1.0, 0.86, 0.56),
@@ -817,6 +848,7 @@ pub fn advance_chicken_step(
 pub fn update_puddles_and_chickens(
     mut commands: Commands,
     time: Res<Time>,
+    settings: Res<RaceSettings>,
     active_track: Res<ActiveTrack>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
@@ -870,7 +902,11 @@ pub fn update_puddles_and_chickens(
         tf.scale = Vec3::splat(shrink);
     }
 
-    let max_splashes = if cfg!(target_os = "android") { 40usize } else { 90usize };
+    let max_splashes = match (cfg!(target_os = "android"), settings.graphics_quality) {
+        (true, _) | (false, GraphicsQuality::Low) => 28usize,
+        (false, GraphicsQuality::Medium) => 52usize,
+        (false, GraphicsQuality::High) => 90usize,
+    };
     let mut rng = rand::thread_rng();
     let mut splash_mesh: Option<Handle<Mesh>> = None;
     let mut splash_mat: Option<Handle<StandardMaterial>> = None;

@@ -45,6 +45,7 @@ pub fn run_app() {
         touch_controls: profile.touch_controls,
         touch_steer_right: profile.touch_steer_right,
         difficulty: profile.difficulty,
+        graphics_quality: profile.graphics_quality,
         language: profile.language,
         audio_enabled: profile.audio_enabled,
         show_minimap: profile.show_minimap,
@@ -65,8 +66,10 @@ pub fn run_app() {
         wgpu_settings.priority = WgpuSettingsPriority::Compatibility;
     }
 
-    App::new()
-        .insert_resource(ClearColor(Color::srgb(0.45, 0.68, 0.88)))
+    let quick_race_cli = std::env::args().any(|a| a == "--quick-race");
+
+    let mut app = App::new();
+    app.insert_resource(ClearColor(Color::srgb(0.45, 0.68, 0.88)))
         .insert_resource(settings)
         .insert_resource(profile.custom_human)
         .insert_resource(profile.controls)
@@ -110,8 +113,13 @@ pub fn run_app() {
             KartPlugin,
             NetworkPlugin,
             UiPlugin,
-        ))
-        .run();
+        ));
+
+    if quick_race_cli {
+        app.insert_resource(NextState::Pending(AppState::LoadingTrack));
+    }
+
+    app.run();
 }
 
 #[cfg(test)]

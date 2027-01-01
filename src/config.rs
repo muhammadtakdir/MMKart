@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::character::custom::CustomHumanConfig;
 use crate::controls::ControlSettings;
-use crate::state::{CharacterId, DifficultyLevel, Language, RaceSettings, TrackId};
+use crate::state::{CharacterId, DifficultyLevel, GraphicsQuality, Language, RaceSettings, TrackId};
 
 fn default_true() -> bool {
     true
@@ -21,6 +21,8 @@ pub struct SavedProfile {
     pub controls: ControlSettings,
     #[serde(default)]
     pub difficulty: DifficultyLevel,
+    #[serde(default)]
+    pub graphics_quality: GraphicsQuality,
     #[serde(default)]
     pub language: Language,
     #[serde(default = "default_true")]
@@ -41,6 +43,7 @@ impl Default for SavedProfile {
             custom_human: CustomHumanConfig::default(),
             controls: ControlSettings::default(),
             difficulty: DifficultyLevel::default(),
+            graphics_quality: GraphicsQuality::default(),
             language: Language::default(),
             audio_enabled: true,
             touch_steer_right: false,
@@ -74,6 +77,7 @@ pub fn save_profile(
         custom_human: custom.clone(),
         controls: controls.clone(),
         difficulty: settings.difficulty,
+        graphics_quality: settings.graphics_quality,
         language: settings.language,
         audio_enabled: settings.audio_enabled,
         touch_steer_right: settings.touch_steer_right,

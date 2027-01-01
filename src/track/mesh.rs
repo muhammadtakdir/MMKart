@@ -52,7 +52,7 @@ fn decode_bounded_building_image(bytes: &[u8]) -> Option<DynamicImage> {
     reader.decode().ok()
 }
 
-use crate::state::{RaceEntity, WeatherKind};
+use crate::state::{GraphicsQuality, RaceEntity, WeatherKind};
 use crate::track::banners::SponsorBannerStore;
 use crate::track::osm_import::{CustomTrackTheme, TrackBuilding};
 use crate::track::pbr_assets::PbrAssetStore;
@@ -639,13 +639,16 @@ pub fn spawn_track_environment(
     spline: &TrackSpline,
     theme: CustomTrackTheme,
     weather: WeatherKind,
+    quality: GraphicsQuality,
     buildings: &[TrackBuilding],
     facades: &mut BuildingFacadeStore,
     facade_dir: Option<&str>,
     banner_store: &SponsorBannerStore,
 ) {
-    spawn_track_road_and_gantry(commands, meshes, materials, pbr, spline, theme, weather);
-    spawn_track_guardrails_and_pads(commands, meshes, materials, anim, spline, theme, weather);
+    spawn_track_road_and_gantry(commands, meshes, materials, pbr, spline, theme, weather, quality);
+    spawn_track_guardrails_and_pads(
+        commands, meshes, materials, anim, spline, theme, weather, quality,
+    );
     spawn_scenery_props(
         commands,
         meshes,
@@ -654,6 +657,7 @@ pub fn spawn_track_environment(
         spline,
         theme,
         weather,
+        quality,
         buildings,
         facades,
         facade_dir,
@@ -661,6 +665,7 @@ pub fn spawn_track_environment(
     );
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn spawn_track_road_and_gantry(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
@@ -669,6 +674,7 @@ pub fn spawn_track_road_and_gantry(
     spline: &TrackSpline,
     theme: CustomTrackTheme,
     weather: WeatherKind,
+    quality: GraphicsQuality,
 ) {
     let (road_mesh, curb_mesh, ground_mesh) = build_road_and_curb_meshes(spline, theme);
 
@@ -676,17 +682,29 @@ pub fn spawn_track_road_and_gantry(
     let road_mat = materials.add(StandardMaterial {
         base_color: Color::WHITE,
         base_color_texture: Some(pbr.asphalt_albedo.clone()),
-        normal_map_texture: Some(pbr.asphalt_normal.clone()),
+        normal_map_texture: if quality != GraphicsQuality::Low {
+            Some(pbr.asphalt_normal.clone())
+        } else {
+            None
+        },
         #[cfg(not(target_os = "android"))]
-        depth_map: Some(pbr.asphalt_depth.clone()),
+        depth_map: if quality == GraphicsQuality::High {
+            Some(pbr.asphalt_depth.clone())
+        } else {
+            None
+        },
         #[cfg(not(target_os = "android"))]
-        parallax_depth_scale: 0.032,
+        parallax_depth_scale: if quality == GraphicsQuality::High { 0.032 } else { 0.0 },
         #[cfg(not(target_os = "android"))]
-        parallax_mapping_method: ParallaxMappingMethod::Occlusion,
+        parallax_mapping_method: if quality == GraphicsQuality::High {
+            ParallaxMappingMethod::Occlusion
+        } else {
+            ParallaxMappingMethod::default()
+        },
         perceptual_roughness: if is_rain { 0.24 } else { 0.84 },
         reflectance: if is_rain { 0.86 } else { 0.50 },
-        clearcoat: if is_rain { 0.70 } else { 0.0 },
-        clearcoat_perceptual_roughness: 0.10,
+        clearcoat: if is_rain { 0.65 } else { 0.0 },
+        clearcoat_perceptual_roughness: 0.12,
         ..default()
     });
     let neutral_mat = materials.add(StandardMaterial {
@@ -816,6 +834,7 @@ pub fn spawn_track_road_and_gantry(
     // Guardrail posts & Boost Pads
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn spawn_track_guardrails_and_pads(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
@@ -824,12 +843,13 @@ pub fn spawn_track_guardrails_and_pads(
     spline: &TrackSpline,
     theme: CustomTrackTheme,
     weather: WeatherKind,
+    quality: GraphicsQuality,
 ) {
     // Lush wild grass tufts, bushes, and saplings bordering the road instead of wooden posts
-    let leaf_trans = if cfg!(target_os = "android") {
-        0.0
-    } else {
+    let leaf_trans = if quality == GraphicsQuality::High && !cfg!(target_os = "android") {
         0.42
+    } else {
+        0.0
     };
     let grass_mat_a = materials.add(StandardMaterial {
         base_color: match (theme, weather) {
@@ -933,62 +953,65 @@ pub fn spawn_track_guardrails_and_pads(
         }
     }
 
-    // Red/White racing tire-stack barriers along outside of sharp turns
-    let tire_stack_mesh = meshes.add(Cylinder::new(0.48, 0.36));
-    let tire_red_mat = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.88, 0.18, 0.16),
-        perceptual_roughness: 0.65,
-        clearcoat: 0.35,
-        ..default()
-    });
-    let tire_white_mat = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.94, 0.95, 0.97),
-        perceptual_roughness: 0.62,
-        clearcoat: 0.35,
-        ..default()
-    });
-    let n_samples = spline.samples.len();
-    let barrier_step = (n_samples / 95).max(3);
-    for i in (0..n_samples).step_by(barrier_step) {
-        let s_prev = &spline.samples[(i + n_samples - 2) % n_samples];
-        let s_cur = &spline.samples[i];
-        let s_next = &spline.samples[(i + 2) % n_samples];
-        let turn_dot = s_prev.forward.dot(s_next.forward);
-        if turn_dot > 0.968 {
-            continue;
+    // Red/White racing tire-stack barriers along outside of sharp turns (Medium / High)
+    if quality != GraphicsQuality::Low {
+        let tire_stack_mesh = meshes.add(Cylinder::new(0.48, 0.36));
+        let tire_red_mat = materials.add(StandardMaterial {
+            base_color: Color::srgb(0.88, 0.18, 0.16),
+            perceptual_roughness: 0.65,
+            clearcoat: 0.35,
+            ..default()
+        });
+        let tire_white_mat = materials.add(StandardMaterial {
+            base_color: Color::srgb(0.94, 0.95, 0.97),
+            perceptual_roughness: 0.62,
+            clearcoat: 0.35,
+            ..default()
+        });
+        let n_samples = spline.samples.len();
+        let barrier_step = (n_samples / 80).max(4);
+        let tiers = if quality == GraphicsQuality::High { 3 } else { 2 };
+        for i in (0..n_samples).step_by(barrier_step) {
+            let s_prev = &spline.samples[(i + n_samples - 2) % n_samples];
+            let s_cur = &spline.samples[i];
+            let s_next = &spline.samples[(i + 2) % n_samples];
+            let turn_dot = s_prev.forward.dot(s_next.forward);
+            if turn_dot > 0.968 {
+                continue;
+            }
+            let turn_cross_y = s_prev.forward.cross(s_next.forward).y;
+            let outside_side = if turn_cross_y > 0.0 { 1.0f32 } else { -1.0f32 };
+            let barrier_pos =
+                s_cur.pos + s_cur.right * (outside_side * (s_cur.road_width * 0.5 + 1.85));
+            let proj = spline.project_point(barrier_pos);
+            if proj.lateral.abs() < proj.road_half_width + 1.35 {
+                continue;
+            }
+            commands
+                .spawn((
+                    RaceEntity,
+                    SolidObstacle::Cylinder {
+                        center: Vec2::new(barrier_pos.x, barrier_pos.z),
+                        radius: 0.56,
+                    },
+                    Transform::from_translation(barrier_pos),
+                    Visibility::Visible,
+                ))
+                .with_children(|t| {
+                    for tier in 0..tiers {
+                        let mat = if (tier + i) % 2 == 0 {
+                            tire_red_mat.clone()
+                        } else {
+                            tire_white_mat.clone()
+                        };
+                        t.spawn((
+                            Mesh3d(tire_stack_mesh.clone()),
+                            MeshMaterial3d(mat),
+                            Transform::from_xyz(0.0, 0.18 + tier as f32 * 0.35, 0.0),
+                        ));
+                    }
+                });
         }
-        let turn_cross_y = s_prev.forward.cross(s_next.forward).y;
-        let outside_side = if turn_cross_y > 0.0 { 1.0f32 } else { -1.0f32 };
-        let barrier_pos =
-            s_cur.pos + s_cur.right * (outside_side * (s_cur.road_width * 0.5 + 1.85));
-        let proj = spline.project_point(barrier_pos);
-        if proj.lateral.abs() < proj.road_half_width + 1.35 {
-            continue;
-        }
-        commands
-            .spawn((
-                RaceEntity,
-                SolidObstacle::Cylinder {
-                    center: Vec2::new(barrier_pos.x, barrier_pos.z),
-                    radius: 0.56,
-                },
-                Transform::from_translation(barrier_pos),
-                Visibility::Visible,
-            ))
-            .with_children(|t| {
-                for tier in 0..3 {
-                    let mat = if (tier + i) % 2 == 0 {
-                        tire_red_mat.clone()
-                    } else {
-                        tire_white_mat.clone()
-                    };
-                    t.spawn((
-                        Mesh3d(tire_stack_mesh.clone()),
-                        MeshMaterial3d(mat),
-                        Transform::from_xyz(0.0, 0.18 + tier as f32 * 0.35, 0.0),
-                    ));
-                }
-            });
     }
 
     // Animated >>> Boost Pads at 4 strategic track positions
@@ -1060,15 +1083,16 @@ pub fn spawn_scenery_props(
     spline: &TrackSpline,
     theme: CustomTrackTheme,
     weather: WeatherKind,
+    quality: GraphicsQuality,
     buildings: &[TrackBuilding],
     facades: &mut BuildingFacadeStore,
     facade_dir: Option<&str>,
     banner_store: &SponsorBannerStore,
 ) {
-    let leaf_trans = if cfg!(target_os = "android") {
-        0.0
-    } else {
+    let leaf_trans = if quality == GraphicsQuality::High && !cfg!(target_os = "android") {
         0.44
+    } else {
+        0.0
     };
 
     // Volumetric sunbeam God-Ray material (Clear / Snow daylight)
@@ -1139,44 +1163,35 @@ pub fn spawn_scenery_props(
                             Transform::from_xyz(0.0, 1.55, 0.0),
                         ));
                         p.spawn((
-                            Mesh3d(branch_mesh.clone()),
-                            MeshMaterial3d(trunk_mat.clone()),
-                            Transform::from_xyz(0.6, 2.7, 0.1)
-                                .with_rotation(Quat::from_rotation_z(-0.55)),
-                        ));
-                        p.spawn((
-                            Mesh3d(branch_mesh.clone()),
-                            MeshMaterial3d(trunk_mat.clone()),
-                            Transform::from_xyz(-0.55, 2.6, -0.2)
-                                .with_rotation(Quat::from_rotation_z(0.50)),
-                        ));
-                        p.spawn((
                             Mesh3d(canopy_mesh.clone()),
                             MeshMaterial3d(crown_mat_deep.clone()),
                             Transform::from_xyz(0.0, 4.1, 0.0)
-                                .with_scale(Vec3::new(1.25, 0.92, 1.15)),
-                        ));
-                        p.spawn((
-                            Mesh3d(canopy_mesh.clone()),
-                            MeshMaterial3d(crown_mat_deep.clone()),
-                            Transform::from_xyz(-1.1, 3.8, 0.5)
-                                .with_scale(Vec3::splat(0.85)),
+                                .with_scale(Vec3::new(1.28, 0.96, 1.18)),
                         ));
                         p.spawn((
                             Mesh3d(canopy_mesh.clone()),
                             MeshMaterial3d(crown_mat_sunlit.clone()),
-                            Transform::from_xyz(1.0, 4.3, -0.4)
-                                .with_scale(Vec3::splat(0.88)),
-                        ));
-                        p.spawn((
-                            Mesh3d(canopy_mesh.clone()),
-                            MeshMaterial3d(crown_mat_sunlit.clone()),
-                            Transform::from_xyz(0.0, 5.4, 0.0)
+                            Transform::from_xyz(0.2, 5.3, -0.1)
                                 .with_scale(Vec3::new(0.95, 0.85, 0.95)),
                         ));
+                        if quality != GraphicsQuality::Low {
+                            p.spawn((
+                                Mesh3d(branch_mesh.clone()),
+                                MeshMaterial3d(trunk_mat.clone()),
+                                Transform::from_xyz(0.6, 2.7, 0.1)
+                                    .with_rotation(Quat::from_rotation_z(-0.55)),
+                            ));
+                            p.spawn((
+                                Mesh3d(canopy_mesh.clone()),
+                                MeshMaterial3d(crown_mat_deep.clone()),
+                                Transform::from_xyz(-1.1, 3.8, 0.5)
+                                    .with_scale(Vec3::splat(0.85)),
+                            ));
+                        }
                     });
 
                 if weather == WeatherKind::Clear
+                    && quality == GraphicsQuality::High
                     && !cfg!(target_os = "android")
                     && i % (tree_step * 5) == 3
                 {
@@ -1452,8 +1467,8 @@ pub fn spawn_scenery_props(
         }
     }
 
-    spawn_grandstands(commands, meshes, materials, spline, buildings);
-    spawn_hot_air_balloons(commands, meshes, materials, spline);
+    spawn_grandstands(commands, meshes, materials, spline, buildings, quality);
+    spawn_hot_air_balloons(commands, meshes, materials, spline, quality);
     spawn_scenic_tunnel_and_god_rays(
         commands,
         meshes,
@@ -1461,6 +1476,7 @@ pub fn spawn_scenery_props(
         spline,
         buildings,
         weather,
+        quality,
         &god_ray_mesh,
         &god_ray_mat,
     );
@@ -1479,6 +1495,7 @@ fn spawn_grandstands(
     materials: &mut Assets<StandardMaterial>,
     spline: &TrackSpline,
     buildings: &[TrackBuilding],
+    quality: GraphicsQuality,
 ) {
     let tier_mesh = meshes.add(Cuboid::new(1.0, 1.0, 1.0));
     let spectator_body = meshes.add(Cuboid::new(0.45, 0.55, 0.35));
@@ -1516,7 +1533,13 @@ fn spawn_grandstands(
         ..default()
     });
 
-    for (idx, frac) in [0.025f32, 0.50].iter().enumerate() {
+    let stand_fracs: &[f32] = if quality == GraphicsQuality::Low {
+        &[0.025]
+    } else {
+        &[0.025, 0.50]
+    };
+
+    for (idx, frac) in stand_fracs.iter().enumerate() {
         let s = spline.sample_at_distance(spline.total_length * *frac);
         let side = if idx % 2 == 0 { 1.0f32 } else { -1.0f32 };
         let stand_pos = s.pos + s.right * (side * (s.road_width * 0.5 + 12.5));
@@ -1552,19 +1575,32 @@ fn spawn_grandstands(
                         Transform::from_xyz(0.0, ry * 0.5, rz)
                             .with_scale(Vec3::new(19.0, ry, 1.3)),
                     ));
-                    for col in 0..8 {
-                        let cx = -7.8 + col as f32 * 2.2 + ((row % 2) as f32 * 0.5);
-                        let smat = spec_mats[(col + row + idx) % spec_mats.len()].clone();
-                        g.spawn((
-                            Mesh3d(spectator_body.clone()),
-                            MeshMaterial3d(smat),
-                            Transform::from_xyz(cx, ry + 0.35, rz),
-                        ));
-                        g.spawn((
-                            Mesh3d(spectator_head.clone()),
-                            MeshMaterial3d(skin_mat.clone()),
-                            Transform::from_xyz(cx, ry + 0.78, rz),
-                        ));
+                    if quality == GraphicsQuality::Low {
+                        for seg in 0..4 {
+                            let sx = -6.8 + seg as f32 * 4.5;
+                            let smat = spec_mats[(seg + row) % spec_mats.len()].clone();
+                            g.spawn((
+                                Mesh3d(tier_mesh.clone()),
+                                MeshMaterial3d(smat),
+                                Transform::from_xyz(sx, ry + 0.35, rz)
+                                    .with_scale(Vec3::new(3.8, 0.65, 0.45)),
+                            ));
+                        }
+                    } else {
+                        for col in 0..8 {
+                            let cx = -7.8 + col as f32 * 2.2 + ((row % 2) as f32 * 0.5);
+                            let smat = spec_mats[(col + row + idx) % spec_mats.len()].clone();
+                            g.spawn((
+                                Mesh3d(spectator_body.clone()),
+                                MeshMaterial3d(smat),
+                                Transform::from_xyz(cx, ry + 0.35, rz),
+                            ));
+                            g.spawn((
+                                Mesh3d(spectator_head.clone()),
+                                MeshMaterial3d(skin_mat.clone()),
+                                Transform::from_xyz(cx, ry + 0.78, rz),
+                            ));
+                        }
                     }
                 }
                 g.spawn((
@@ -1590,6 +1626,7 @@ fn spawn_hot_air_balloons(
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
     spline: &TrackSpline,
+    quality: GraphicsQuality,
 ) {
     let envelope = meshes.add(Sphere::new(4.8));
     let equator_ring = meshes.add(Cylinder::new(4.95, 1.8));
@@ -1614,7 +1651,13 @@ fn spawn_hot_air_balloons(
         ..default()
     });
 
-    for (idx, frac) in [0.12f32, 0.37, 0.64, 0.89].iter().enumerate() {
+    let balloon_fracs: &[f32] = if quality == GraphicsQuality::Low {
+        &[0.12, 0.64]
+    } else {
+        &[0.12, 0.37, 0.64, 0.89]
+    };
+
+    for (idx, frac) in balloon_fracs.iter().enumerate() {
         let samp = spline.sample_at_distance(spline.total_length * *frac);
         let side = if idx % 2 == 0 { 1.0f32 } else { -1.0f32 };
         let base_pos = samp.pos + samp.right * (side * 42.0) + Vec3::Y * (32.0 + idx as f32 * 4.5);
@@ -1656,18 +1699,20 @@ fn spawn_hot_air_balloons(
                     MeshMaterial3d(basket_mat.clone()),
                     Transform::from_xyz(0.0, -2.6, 0.0),
                 ));
-                b.spawn((
-                    Mesh3d(rope.clone()),
-                    MeshMaterial3d(burner_mat.clone()),
-                    Transform::from_xyz(0.0, -0.8, 0.0).with_scale(Vec3::new(4.0, 0.35, 4.0)),
-                ));
-                for rx in [-0.75f32, 0.75] {
-                    for rz in [-0.75f32, 0.75] {
-                        b.spawn((
-                            Mesh3d(rope.clone()),
-                            MeshMaterial3d(basket_mat.clone()),
-                            Transform::from_xyz(rx, -0.6, rz),
-                        ));
+                if quality != GraphicsQuality::Low {
+                    b.spawn((
+                        Mesh3d(rope.clone()),
+                        MeshMaterial3d(burner_mat.clone()),
+                        Transform::from_xyz(0.0, -0.8, 0.0).with_scale(Vec3::new(4.0, 0.35, 4.0)),
+                    ));
+                    for rx in [-0.75f32, 0.75] {
+                        for rz in [-0.75f32, 0.75] {
+                            b.spawn((
+                                Mesh3d(rope.clone()),
+                                MeshMaterial3d(basket_mat.clone()),
+                                Transform::from_xyz(rx, -0.6, rz),
+                            ));
+                        }
                     }
                 }
             });
@@ -1682,6 +1727,7 @@ fn spawn_scenic_tunnel_and_god_rays(
     spline: &TrackSpline,
     buildings: &[TrackBuilding],
     weather: WeatherKind,
+    quality: GraphicsQuality,
     god_ray_mesh: &Handle<Mesh>,
     god_ray_mat: &Handle<StandardMaterial>,
 ) {
@@ -1739,12 +1785,14 @@ fn spawn_scenic_tunnel_and_god_rays(
         ..default()
     });
 
-    let wall_seg_mesh = meshes.add(Cuboid::new(0.85, 5.2, 4.2));
-    let arch_beam_mesh = meshes.add(Cuboid::new(1.0, 0.85, 4.2));
+    let seg_len = if quality == GraphicsQuality::Low { 7.8 } else { 4.2 };
+    let step_inc = if quality == GraphicsQuality::Low { 2 } else { 1 };
+    let wall_seg_mesh = meshes.add(Cuboid::new(0.85, 5.2, seg_len));
+    let arch_beam_mesh = meshes.add(Cuboid::new(1.0, 0.85, seg_len));
     let lamp_strip_mesh = meshes.add(Cuboid::new(0.55, 0.20, 2.6));
-    let safety_stripe_mesh = meshes.add(Cuboid::new(0.14, 0.28, 4.2));
+    let safety_stripe_mesh = meshes.add(Cuboid::new(0.14, 0.28, seg_len));
 
-    for step in 0..window_len {
+    for step in (0..window_len).step_by(step_inc) {
         let s = &spline.samples[(start_idx + step) % n];
         let half_w = s.road_width * 0.5 + 2.3;
         let rot = Quat::from_mat3(&Mat3::from_cols(s.right, s.up, -s.forward));
@@ -1786,7 +1834,10 @@ fn spawn_scenic_tunnel_and_god_rays(
                     MeshMaterial3d(lamp_strip_mat.clone()),
                     Transform::from_xyz(0.0, 7.30, 0.0),
                 ));
-                if !cfg!(target_os = "android") && (step == 2 || step == 5) {
+                if quality != GraphicsQuality::Low
+                    && !cfg!(target_os = "android")
+                    && (step == 2 || step == 5)
+                {
                     t.spawn((
                         PointLight {
                             color: Color::srgb(1.0, 0.90, 0.72),
@@ -1804,7 +1855,12 @@ fn spawn_scenic_tunnel_and_god_rays(
     if weather != WeatherKind::Rain {
         let exit_s = &spline.samples[(start_idx + window_len) % n];
         let exit_rot = Quat::from_mat3(&Mat3::from_cols(exit_s.right, exit_s.up, -exit_s.forward));
-        for (idx, lat_off) in [-3.4f32, 0.0, 3.6].iter().enumerate() {
+        let rays: &[f32] = if quality == GraphicsQuality::Low {
+            &[-2.2, 2.2]
+        } else {
+            &[-3.4, 0.0, 3.6]
+        };
+        for (idx, lat_off) in rays.iter().enumerate() {
             commands.spawn((
                 RaceEntity,
                 Mesh3d(god_ray_mesh.clone()),
